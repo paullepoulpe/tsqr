@@ -1,0 +1,4 @@
+violation.ts:1:1: error[ban-base-href-assignments]: Do not modify HTMLBaseElement#href, as this can compromise all other efforts to sanitize unsafe URLs and lead to XSS.
+
+  1 | base.href = "https://evil.com";
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

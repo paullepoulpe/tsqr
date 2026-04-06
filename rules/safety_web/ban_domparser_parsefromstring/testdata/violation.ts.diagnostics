@@ -1,0 +1,4 @@
+violation.ts:1:32: error[ban-domparser-parsefromstring]: Using DOMParser#parseFromString to parse untrusted input into DOM elements can lead to XSS.
+
+  1 | const parser = new DOMParser();
+                                     

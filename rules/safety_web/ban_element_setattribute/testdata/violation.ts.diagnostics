@@ -1,0 +1,9 @@
+violation.ts:1:1: error[ban-element-setattribute]: Do not use Element#setAttribute with security-sensitive attributes, as this can lead to XSS.
+
+  1 | el.setAttribute("onclick", "alert(1)");
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+violation.ts:1:40: error[ban-element-setattribute]: Do not use Element#setAttribute with security-sensitive attributes, as this can lead to XSS.
+
+  1 | el.setAttribute("onclick", "alert(1)");
+                                             

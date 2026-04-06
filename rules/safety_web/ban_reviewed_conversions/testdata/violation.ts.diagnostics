@@ -1,0 +1,4 @@
+violation.ts:3:13: error[ban-reviewed-conversions]: Use of reviewed conversions to safe values requires security reviews and approval.
+
+  3 | const html = htmlSafeByReview("<p>world</p>", { justification: "reviewed" });
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

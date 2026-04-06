@@ -1,0 +1,4 @@
+violation.ts:3:13: error[ban-legacy-conversions]: Use of legacy conversions to safe values requires security reviews and approval.
+
+  3 | const html = legacyUnsafeHtml("<div>hello</div>");
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

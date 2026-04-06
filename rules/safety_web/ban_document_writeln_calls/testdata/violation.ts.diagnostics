@@ -1,0 +1,4 @@
+violation.ts:1:1: error[ban-document-writeln-calls]: Do not use Document#writeln, as this can lead to XSS.
+
+  1 | document.writeln("<p>Hello</p>");
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,4 @@
+violation.ts:1:1: error[ban-object-data-assignments]: Do not assign variables to HTMLObjectElement#data, as this can lead to XSS.
+
+  1 | obj.data = "https://evil.com/flash.swf";
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,4 @@
+violation.ts:1:1: error[ban-document-execcommand]: Do not use document.execCommand('insertHTML'), as this can lead to XSS.
+
+  1 | document.execCommand("insertHTML", false, "<b>bold</b>");
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

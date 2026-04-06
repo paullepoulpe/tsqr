@@ -1,0 +1,9 @@
+violation.ts:1:10: error[ban-function-calls]: Constructing functions from strings can lead to XSS.
+
+  1 | const f = Function("return 1");
+               ^^^^^^^^^^^^^^^^^^^^^
+
+violation.ts:2:10: error[ban-function-calls]: Constructing functions from strings can lead to XSS.
+
+  2 | const g = new Function("a", "return a");
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

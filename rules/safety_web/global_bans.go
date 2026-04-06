@@ -21,8 +21,8 @@ func BanFunctionCalls(r tsqr.Rule) {
 	r.SetName("ban-function-calls")
 	r.SetDescription("Do not construct functions from strings")
 
-	args := &tsqr.CaptureVariadic{}
-	r.On(tsqr.Pattern("Function(%e)", args), func(ctx *tsqr.RuleContext) {
+	args1 := &tsqr.CaptureVariadic{}
+	r.On(tsqr.Pattern("Function(%e)", args1), func(ctx *tsqr.RuleContext) {
 		ctx.Report(ctx.Node(), "Constructing functions from strings can lead to XSS.")
 	})
 
@@ -66,14 +66,23 @@ func BanWorkerImportScripts(r tsqr.Rule) {
 }
 
 // BanDocumentExecCommand bans document.execCommand('insertHTML').
-// Only flags when the argument is the string literal 'insertHTML'.
 func BanDocumentExecCommand(r tsqr.Rule) {
 	r.SetName("ban-document-execcommand")
 	r.SetDescription("Do not use document.execCommand('insertHTML')")
 
+	obj := &tsqr.Capture{}
 	arg := &tsqr.Capture{}
-	r.On(tsqr.Pattern("%e.execCommand(%e)", &tsqr.Capture{}, arg), func(ctx *tsqr.RuleContext) {
+	rest := &tsqr.CaptureVariadic{}
+	r.On(tsqr.Pattern("%e.execCommand(%e, %e)", obj, arg, rest), func(ctx *tsqr.RuleContext) {
 		if arg.Node().Kind == ast.KindStringLiteral && arg.Node().Text() == "insertHTML" {
+			ctx.Report(ctx.Node(), "Do not use document.execCommand('insertHTML'), as this can lead to XSS.")
+		}
+	})
+
+	obj2 := &tsqr.Capture{}
+	arg2 := &tsqr.Capture{}
+	r.On(tsqr.Pattern("%e.execCommand(%e)", obj2, arg2), func(ctx *tsqr.RuleContext) {
+		if arg2.Node().Kind == ast.KindStringLiteral && arg2.Node().Text() == "insertHTML" {
 			ctx.Report(ctx.Node(), "Do not use document.execCommand('insertHTML'), as this can lead to XSS.")
 		}
 	})
@@ -84,15 +93,19 @@ func BanWindowStringFunctionDef(r tsqr.Rule) {
 	r.SetName("ban-window-stringfunctiondef")
 	r.SetDescription("Do not use setTimeout/setInterval with string arguments")
 
-	for _, fn := range []string{"setTimeout", "setInterval"} {
-		fnName := fn
-		args := &tsqr.CaptureVariadic{}
-		r.On(tsqr.Pattern(fnName+"(%e)", args), func(ctx *tsqr.RuleContext) {
-			// Check if the first argument is a string literal
-			nodes := args.Nodes()
-			if len(nodes) > 0 && nodes[0].Kind == ast.KindStringLiteral {
-				ctx.Report(ctx.Node(), "Do not use "+fnName+" with a string argument, as this can cause code-injection security vulnerabilities.")
-			}
-		})
-	}
+	args1 := &tsqr.CaptureVariadic{}
+	r.On(tsqr.Pattern("setTimeout(%e)", args1), func(ctx *tsqr.RuleContext) {
+		nodes := args1.Nodes()
+		if len(nodes) > 0 && nodes[0].Kind == ast.KindStringLiteral {
+			ctx.Report(ctx.Node(), "Do not use setTimeout with a string argument, as this can cause code-injection security vulnerabilities.")
+		}
+	})
+
+	args2 := &tsqr.CaptureVariadic{}
+	r.On(tsqr.Pattern("setInterval(%e)", args2), func(ctx *tsqr.RuleContext) {
+		nodes := args2.Nodes()
+		if len(nodes) > 0 && nodes[0].Kind == ast.KindStringLiteral {
+			ctx.Report(ctx.Node(), "Do not use setInterval with a string argument, as this can cause code-injection security vulnerabilities.")
+		}
+	})
 }
