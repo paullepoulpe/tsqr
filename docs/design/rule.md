@@ -1,0 +1,170 @@
+# Rule
+
+## Rule Interface
+
+`Rule` is an interface that `RuleFunc` receives. It has two implementations — one for the planning phase and one for per-file execution:
+
+```go
+type Rule interface {
+    On(m TopLevelMatcher, fn func(ctx *RuleContext))
+    RequiresTypes()
+    SetName(name string)
+    SetDescription(desc string)
+}
+
+type RuleFunc func(r Rule)
+```
+
+- **`RulePlanner`** — used during the planning phase (before files are known). Collects `TopLevelMatcher`s for their `PendingQuery`s and records metadata. Ignores callbacks.
+- **`RuleExecutor`** — used during per-file execution. Has a file context, builds the kind-indexed handler map, and fires callbacks during the AST walk.
+
+Both satisfy `Rule`, so the same `RuleFunc` works in both phases.
+
+## Defining a Rule
+
+A rule is defined as a function that receives a `Rule` and configures it:
+
+```go
+func MigrateLogger(r tsqr.Rule) {
+    r.SetName("migrate-logger")
+    r.SetDescription("Replace oldLogger with newLogger")
+
+    msg := &tsqr.Capture{}
+
+    r.On(tsqr.Pattern("oldLogger.log(%e)", msg), func(ctx *tsqr.RuleContext) {
+        ctx.Report(ctx.Node(), "Use newLogger instead.")
+        ctx.Replace(ctx.Node(), tsqr.Template("newLogger.log(%e)", msg))
+    })
+}
+```
+
+## Typed Rules
+
+Rules that need type information (e.g., "is this expression a `Promise`?") declare it upfront:
+
+```go
+func NoFloatingPromises(r *tsqr.Rule) {
+    r.Name = "no-floating-promises"
+    r.Description = "Disallow unhandled promises"
+    r.RequiresTypes()
+
+    expr := &tsqr.Capture{}
+
+    r.On(tsqr.Pattern("%e", expr), func(ctx *tsqr.RuleContext) {
+        typ := ctx.TypeChecker().GetTypeAtLocation(expr.Node())
+        if isPromiseLike(typ) {
+            ctx.Report(expr.Node(), "Promises must be awaited or returned.")
+        }
+    })
+}
+```
+
+`RequiresTypes()` is a marker — it signals to the runner that type-checking is needed. The runner inspects all rules during the planning phase: if **any** rule has called `RequiresTypes()`, the entire run uses type-checking (derives tsconfig from the discovered files and sets up the checker). This is simpler than per-file branching.
+
+When types are available, `ctx.TypeChecker()` returns the checker. When types are not available (no typed rules in the run), `ctx.TypeChecker()` returns nil. A typed matcher that calls `TypeChecker()` in an untyped run will get a nil — it's the rule author's responsibility to pair type-dependent logic with `RequiresTypes()`.
+
+## RuleContext
+
+`RuleContext` is passed to `On()` callbacks. It provides access to the matched node, the source file, and methods for reporting diagnostics and registering replacements.
+
+```go
+type RuleContext struct { ... }
+
+// Access
+func (ctx *RuleContext) Node() *ast.Node
+func (ctx *RuleContext) SourceFile() *ast.SourceFile
+func (ctx *RuleContext) TypeChecker() *checker.Checker
+
+// Diagnostics
+func (ctx *RuleContext) Report(node *ast.Node, message string)
+
+// Replacements
+func (ctx *RuleContext) Replace(node *ast.Node, r Replacement)
+func (ctx *RuleContext) InsertBefore(node *ast.Node, r Replacement)
+func (ctx *RuleContext) InsertAfter(node *ast.Node, r Replacement)
+```
+
+- **`Node()`** — the AST node that triggered the `On()` handler (i.e., the node matched by the `TopLevelMatcher`).
+- **`SourceFile()`** — the full source file AST. Useful for reading surrounding context or getting the file path.
+- **`TypeChecker()`** — the type checker, or nil if no rule in the run called `RequiresTypes()`.
+- **`Report(node, message)`** — emit a diagnostic anchored to `node`.
+- **`Replace(node, r)`** — replace `node`'s source text with the output of `r`. The node can be `ctx.Node()` or any captured child node.
+- **`InsertBefore(node, r)`** — insert the output of `r` before `node` in the source text.
+- **`InsertAfter(node, r)`** — insert the output of `r` after `node` in the source text.
+
+All methods that take a node accept any node in the file — not just `ctx.Node()`. This allows rules to report on or replace captured child nodes.
+
+## Rule Metadata
+
+| Field | Type | Description |
+|---|---|---|
+| `Name` | `string` | Identifier for the rule (e.g., `"migrate-logger"`) |
+| `Description` | `string` | Human-readable description of what the rule does |
+
+## On() Handlers
+
+A rule registers one or more handlers via `r.On(matcher, callback)`:
+
+```go
+func (r *Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext))
+```
+
+`On()` requires a `TopLevelMatcher` — a matcher that implements `Matcher`, `Indexable`, and `Searchable` (see [matcher.md](matcher.md)). This ensures every handler participates in both kind-indexed dispatch and autosearch file scoping.
+
+`Kinds()` receives the per-file `MatchContext` so matchers can inspect file state (e.g., the import map) to narrow their kinds. The context is stored on the `Rule` struct (set by the runner before calling the `RuleFunc`) and passed to `Kinds()` internally by `On()`:
+
+```go
+func (r *Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext)) {
+    h := handler{matcher: m, callback: fn, rule: r}
+    for _, kind := range m.Kinds(r.ctx) {
+        r.handlers[kind] = append(r.handlers[kind], h)
+    }
+}
+```
+
+`Pattern` implements `Kinds()` by returning the root node kind of its parsed pattern AST (e.g., `Pattern("oldLogger.log(%e)", ...)` parses to a `CallExpression`, so `Kinds()` returns `[KindCallExpression]`).
+
+`Import` implements `Kinds()` by inspecting the import map:
+- If the module is imported as a named import → `[KindIdentifier]`
+- If the module is imported as a namespace → `[KindPropertyAccessExpression]`
+- If the module is not imported in this file → `[]` (no kinds, handler is never registered)
+
+A single matcher can trigger on multiple kinds.
+
+### Multiple handlers
+
+A single rule can have multiple `On()` calls. All handlers are checked **independently** — order does not matter, and multiple handlers can fire on the same node.
+
+```go
+func MigrateLogging(r *tsqr.Rule) {
+    r.Name = "migrate-logging"
+    r.Description = "Replace oldLogger calls with newLogger"
+
+    msg := &tsqr.Capture{}
+
+    r.On(tsqr.Pattern("oldLogger.log(%e)", msg), func(ctx *tsqr.RuleContext) {
+        ctx.Replace(ctx.Node(), tsqr.Template("newLogger.info(%e)", msg))
+    })
+
+    r.On(tsqr.Pattern("oldLogger.warn(%e)", msg), func(ctx *tsqr.RuleContext) {
+        ctx.Replace(ctx.Node(), tsqr.Template("newLogger.warn(%e)", msg))
+    })
+}
+```
+
+### Conflicting replacements
+
+If two handlers produce replacements for the same node, this is an error. The engine reports it as a conflict rather than silently picking a winner.
+
+## Execution Model
+
+Internally, the Rule builds a `map[ast.Kind][]handler` from the `On()` calls, using each matcher's `Kinds()`.
+
+A single AST pass executes all of a Rule's handlers:
+
+1. For each node, look up `node.Kind` in the map
+2. Run only the matchers registered for that kind
+3. For every matcher that returns true, fire the corresponding callback
+4. Callbacks receive a `RuleContext` bound to the matched node
+
+Replacements are collected during the pass and applied to the file text afterwards.
