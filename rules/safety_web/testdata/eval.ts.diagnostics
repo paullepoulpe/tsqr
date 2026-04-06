@@ -1,0 +1,9 @@
+eval.ts:1:1: error[ban-eval-calls]: Do not use eval, as this can lead to XSS.
+
+  1 | eval("alert(1)");
+      ^^^^^^^^^^^^^^^^
+
+eval.ts:2:10: error[ban-eval-calls]: Do not use eval, as this can lead to XSS.
+
+  2 | const x = eval("1 + 2");
+               ^^^^^^^^^^^^^^

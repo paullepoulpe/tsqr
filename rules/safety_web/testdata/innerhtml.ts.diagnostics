@@ -1,0 +1,9 @@
+innerhtml.ts:1:43: error[ban-element-innerhtml-assignments]: Assigning directly to Element#innerHTML can result in XSS vulnerabilities.
+
+  1 | const el = document.getElementById("app");
+                                                
+
+innerhtml.ts:2:35: error[ban-element-outerhtml-assignments]: Assigning directly to Element#outerHTML can result in XSS vulnerabilities.
+
+  2 | el.innerHTML = "<div>hello</div>";
+                                        

@@ -1,0 +1,9 @@
+safevalues.ts:4:13: error[ban-legacy-conversions]: Use of legacy conversions to safe values requires security reviews and approval.
+
+  4 | const html = legacyUnsafeHtml("<div>hello</div>");
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+safevalues.ts:5:13: error[ban-reviewed-conversions]: Use of reviewed conversions to safe values requires security reviews and approval.
+
+  5 | const safe = htmlSafeByReview("<p>world</p>", { justification: "reviewed" });
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
