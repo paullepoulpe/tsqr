@@ -1,0 +1,26 @@
+module github.com/paullepoulpe/tsqr/rules
+
+go 1.26.1
+
+require github.com/paullepoulpe/tsqr v0.0.0
+
+require (
+	github.com/go-json-experiment/json v0.0.0-20260214004413-d219187c3433 // indirect
+	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
+	github.com/microsoft/typescript-go v0.0.0-20260309214900-4a59cd78390d // indirect
+	github.com/microsoft/typescript-go/shim/ast v0.0.0-00010101000000-000000000000 // indirect
+	github.com/microsoft/typescript-go/shim/core v0.0.0-00010101000000-000000000000 // indirect
+	github.com/microsoft/typescript-go/shim/parser v0.0.0-00010101000000-000000000000 // indirect
+	github.com/zeebo/xxh3 v1.1.0 // indirect
+	golang.org/x/sync v0.19.0 // indirect
+	golang.org/x/sys v0.41.0 // indirect
+	golang.org/x/text v0.34.0 // indirect
+)
+
+replace github.com/paullepoulpe/tsqr => ../
+
+replace (
+	github.com/microsoft/typescript-go/shim/ast => ../shim/ast
+	github.com/microsoft/typescript-go/shim/core => ../shim/core
+	github.com/microsoft/typescript-go/shim/parser => ../shim/parser
+)

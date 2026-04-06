@@ -1,0 +1,2 @@
+import * as logger from "old-logger";import { info } from "new-logger";
+info("hello");

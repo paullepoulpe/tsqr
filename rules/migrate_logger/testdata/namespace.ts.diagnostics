@@ -1,0 +1,4 @@
+namespace.ts:1:38: error[migrate-logger]: Use new-logger instead
+
+  1 | import * as logger from "old-logger";
+                                           
