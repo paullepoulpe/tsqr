@@ -20,6 +20,8 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Replacement diffing — automatic text-level diff to minimize TextEdits, reduces false conflicts
 - [ ] Import insertion formatting
 - [ ] Template output whitespace
+- [ ] EnsureImport name collisions — clashes with existing bindings or across rules adding different modules that export the same name
+- [ ] Insert/replace ordering — semantics of multiple InsertBefore/InsertAfter on the same node, and interaction between Insert* and Replace on the same node
 
 ## Project structure
 - [x] Package layout — single module, fat root + runner separated, standard rules as separate module
@@ -33,6 +35,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Typed vs untyped rules — RequiresTypes() marker, single Matcher interface, nil TypeChecker when untyped
 - [ ] Error handling — panics vs errors across the API
 - [ ] Suggested fixes — how fixes relate to diagnostics, multiple fix options per diagnostic
+- [ ] Fixed-point vs single-pass — whether a rule's output is re-processed by other rules in the same run
 
 ## Typed rules
 - [ ] Best-effort type checking and local reference resolution
