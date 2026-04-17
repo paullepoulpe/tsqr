@@ -117,17 +117,37 @@ func (r *Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext))
 func (r *Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext)) {
     h := handler{matcher: m, callback: fn, rule: r}
     for _, kind := range m.Kinds(r.ctx) {
+        // If the matcher also exposes a name-keyed capability for this kind,
+        // register under (kind, name); otherwise register kind-only.
+        switch kind {
+        case ast.KindIdentifier:
+            if ni, ok := m.(NamedIdentifier); ok {
+                for _, n := range ni.IdentifierNames(r.ctx) {
+                    r.handlersByName[nameKey{kind, n}] = append(r.handlersByName[nameKey{kind, n}], h)
+                }
+                continue
+            }
+        case ast.KindPropertyAccessExpression:
+            if np, ok := m.(NamedPropertyAccess); ok {
+                for _, n := range np.PropertyAccessNames(r.ctx) {
+                    r.handlersByName[nameKey{kind, n}] = append(r.handlersByName[nameKey{kind, n}], h)
+                }
+                continue
+            }
+        }
         r.handlers[kind] = append(r.handlers[kind], h)
     }
 }
 ```
 
-`Pattern` implements `Kinds()` by returning the root node kind of its parsed pattern AST (e.g., `Pattern("oldLogger.log(%e)", ...)` parses to a `CallExpression`, so `Kinds()` returns `[KindCallExpression]`).
+The AST walk dispatches against both maps: for each node, look up handlers in `handlers[node.Kind]`, and — if the node is an Identifier or PropertyAccess — additionally look up `handlersByName[{node.Kind, nameOf(node)}]`. Handlers registered under a name key only fire for matching names; handlers registered kind-only fire for all nodes of that kind.
+
+`Pattern` implements `Kinds()` by returning the root node kind of its parsed pattern AST (e.g., `Pattern("oldLogger.log(%e)", ...)` parses to a `CallExpression`, so `Kinds()` returns `[KindCallExpression]`). When the root is an Identifier or a PropertyAccess with a literal name, `Pattern` also implements `NamedIdentifier` / `NamedPropertyAccess` (see [matcher.md](matcher.md)) so the handler is registered under a name key.
 
 `Import` implements `Kinds()` by inspecting the import map:
-- If the module is imported as a named import → `[KindIdentifier]`
-- If the module is imported as a namespace → `[KindPropertyAccessExpression]`
-- If the module is not imported in this file → `[]` (no kinds, handler is never registered)
+- If the module is imported as a named import → `[KindIdentifier]`, plus `NamedIdentifier` returning the local names.
+- If the module is imported as a namespace → `[KindPropertyAccessExpression]`, plus `NamedPropertyAccess` returning the export name.
+- If the module is not imported in this file → `[]` (no kinds, handler is never registered).
 
 A single matcher can trigger on multiple kinds.
 

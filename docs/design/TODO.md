@@ -49,7 +49,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [ ] Supporting other types of imports (e.g. Closure JavaScript)
 
 ## Performance
-- [ ] Double keyed matchers (e.g. id kind + id text)
+- [x] Double keyed matchers — optional NamedIdentifier / NamedPropertyAccess capability interfaces for narrow name-keyed dispatch on Identifier and PropertyAccessExpression; Pattern wraps a base type into thin outer types that implement the capability only when the root has a literal name
 - [ ] Benchmarks for understanding rule performance
 
 ## Safety-web
