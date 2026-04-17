@@ -11,15 +11,19 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Searchable matchers / file scoping (PendingQuery, batching by type, soundness)
 - [x] Runner configuration — explicit files or autosearch via corpus + Searchable matchers, no directory walking
 - [ ] Corpus API — how the code index / search API is abstracted
+- [ ] Searchable semantics — how Pattern interacts with Searchable when children aren't Searchable
 
 ## Replacement
 - [x] Replacement API (Replacement interface, ReplacementContext, Template)
 - [x] Replacing importable symbols & auto-import (Import as dual Matcher/Replacement, AddImport)
 - [x] Auto-removal of imported symbols that were completely replaced — scope-aware reference counting during walk, dead specifier removal after replacements
 - [x] Replacement diffing — automatic text-level diff to minimize TextEdits, reduces false conflicts
+- [ ] Import insertion formatting
+- [ ] Template output whitespace
 
 ## Project structure
 - [x] Package layout — single module, fat root + runner separated, standard rules as separate module
+- [ ] Internal plumbing API — how the runner wires components together
 
 ## Testing
 - [x] Testing — snapshot-based rule testing with .expected/.diagnostics files, -update flag, TestRule helper
@@ -27,3 +31,29 @@ Topics to discuss and document. Check off as they are resolved.
 ## Rules
 - [x] Rule API (basic shape, On() semantics, conflicting replacements)
 - [x] Typed vs untyped rules — RequiresTypes() marker, single Matcher interface, nil TypeChecker when untyped
+- [ ] Error handling — panics vs errors across the API
+- [ ] Suggested fixes — how fixes relate to diagnostics, multiple fix options per diagnostic
+
+## Typed rules
+- [ ] Best-effort type checking and local reference resolution
+- [ ] Writing tests for typed rules
+- [ ] Make safety-web rules check the types of the receiver
+
+## Runner
+- [ ] Running based on a tsconfig
+
+## Import system
+- [ ] Supporting other types of imports (e.g. Closure JavaScript)
+
+## Performance
+- [ ] Double keyed matchers (e.g. id kind + id text)
+- [ ] Benchmarks for understanding rule performance
+
+## Safety-web
+- [ ] How to organize the code for a separate safety-web module / CLI
+- [ ] Writing better fixers (incl. ones importing safevalues)
+- [x] IDE integration approach — standalone LSP server built into the CLI, distributed as npm package wrapping platform-specific Go binaries, VS Code extension launches the binary
+
+## Implementation gaps
+- [ ] tsgo trivia and node positions
+- [ ] Dead import removal
