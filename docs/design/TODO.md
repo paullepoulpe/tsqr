@@ -10,8 +10,8 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Indexable matcher for fast traversal (IndexableMatcher interface, Kind-indexed dispatch)
 - [x] Searchable matchers / file scoping (PendingQuery, batching by type, soundness)
 - [x] Runner configuration — explicit files or autosearch via corpus + Searchable matchers, no directory walking
-- [ ] Corpus API — how the code index / search API is abstracted
-- [ ] Searchable semantics — how Pattern interacts with Searchable when children aren't Searchable
+- [x] Corpus API — providers keyed by query Go type, lazy singleton per run, configured via Runner overrides/Config, invisible to rule authors
+- [x] Searchable semantics — Pattern emits an opaque composed query (literals-as-TextQuery intersected with Searchable children); pattern with no narrowing information is a startup error
 
 ## Replacement
 - [x] Replacement API (Replacement interface, ReplacementContext, Template)

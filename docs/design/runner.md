@@ -8,26 +8,27 @@ The `Runner` struct is the entry point for executing rules against files.
 type RuleFunc func(r Rule)
 
 type Runner struct {
-    Rules     []RuleFunc
-    Collector ResultCollector
+    Rules             []RuleFunc
+    Collector         ResultCollector
+    ProviderOverrides map[reflect.Type]QueryProvider // optional — test/backend swap
+    Config            Config                         // optional — passed to default provider factories
 }
 ```
 
 The runner supports two modes of file input:
 
 - **Explicit files**: A list of file paths to process.
-- **Autosearch**: A corpus (e.g., a repository queryable via a code search / code index API). The runner uses `Searchable` matchers from the rules to discover which files in the corpus are relevant, then processes only those.
+- **Autosearch**: File discovery via `Searchable` matchers (see [file-scoping.md](file-scoping.md)). Query types resolve to providers (default factories per type, overridable via `ProviderOverrides`). Providers talk to whatever backend they are configured for — grep, code index, LSP — invisibly to rule authors.
 
 ```go
 func (runner *Runner) Run(opts RunOptions) error
 
 type RunOptions struct {
-    Files  []string  // Explicit file list — mutually exclusive with Corpus
-    Corpus Corpus    // Code index / search API to query for file discovery
+    Files []string // Explicit file list — if empty, autosearch is used
 }
 ```
 
-In autosearch mode, the runner collects `PendingQuery`s from all rules' `Searchable` matchers, batches them by type, executes them against the corpus, and intersects the results to determine the file set. There is no "scan all files" fallback — all matchers registered via `On()` must implement `Searchable`.
+In autosearch mode, the runner collects `PendingQuery`s from all `On()` registrations, groups them by concrete Go type, hands each group to its provider, and unions the returned file sets. There is no "scan all files" fallback — all matchers registered via `On()` must produce a bounded query. Over-approximation is allowed and expected; the file set is sound (every file where a rule could match is included), not minimal.
 
 Results are streamed to the `ResultCollector` as each file is processed — the runner does not buffer all results in memory or write to disk.
 
@@ -82,10 +83,11 @@ for _, ruleFunc := range runner.Rules {
 Either use the explicit file list from `RunOptions.Files`, or run autosearch:
 
 1. Collect all `Searchable` matchers from all planners (via `On()` registrations).
-2. Group their `PendingQuery` objects by Go type.
-3. Merge queries within each group into a single batch.
-4. Execute each merged query against the `Corpus` → file set per group.
-5. Combine file sets (intersection across groups) → final file list.
+2. Call `PendingQuery()` on each and group the resulting queries by concrete Go type.
+3. For each group, resolve a provider (override → cached factory → first-use factory call) and call `provider.Execute(batch)`.
+4. Union file sets across all groups → final file list.
+
+File scoping is a sound over-approximation: every file where a rule might match is included, possibly more. See [file-scoping.md](file-scoping.md) for the full model, including `PendingQuery`, providers, shared query types (`TextQuery`), and how `Pattern` composes its children's queries.
 
 ### 3. Per-file processing (parallel)
 
