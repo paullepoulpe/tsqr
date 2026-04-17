@@ -21,7 +21,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [ ] Import insertion formatting
 - [ ] Template output whitespace
 - [ ] EnsureImport name collisions — clashes with existing bindings or across rules adding different modules that export the same name
-- [ ] Insert/replace ordering — semantics of multiple InsertBefore/InsertAfter on the same node, and interaction between Insert* and Replace on the same node
+- [x] Insert/replace ordering — all ops lower to TextEdits; conflict iff character ranges overlap after decomposition. Zero-width edits at the same offset compose; ordering among them is unspecified until a real test needs it.
 
 ## Project structure
 - [x] Package layout — single module, fat root + runner separated, standard rules as separate module

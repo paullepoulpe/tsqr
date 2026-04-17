@@ -122,7 +122,14 @@ When the old and new text are identical (no actual change), no `TextEdit` is emi
 
 ### Conflict detection
 
-After diffing, conflicts are checked on the decomposed `TextEdit`s rather than the original replacement spans. Two replacements conflict only if their minimal edits overlap in the source text.
+After diffing, conflicts are checked on the decomposed `TextEdit`s rather than the original replacement spans. Two edits conflict only if their character ranges actually overlap in the source text.
+
+`InsertBefore`, `InsertAfter`, and `Replace` all lower to `TextEdit`s and use the same rule:
+- `InsertBefore(node, x)` → zero-width edit at `node.Pos()`
+- `InsertAfter(node, y)` → zero-width edit at `node.End()`
+- `Replace(node, r)` → edit on `[node.Pos(), node.End())` (possibly decomposed)
+
+Zero-width edits at the same offset do not overlap by this rule, so two inserts at the same point compose rather than conflict. Their order is not specified; if it ever matters in practice, tests will catch it and we'll pin down an ordering then.
 
 ## Output Modes
 
