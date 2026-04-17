@@ -35,7 +35,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Typed vs untyped rules — RequiresTypes() marker, single Matcher interface, nil TypeChecker when untyped
 - [ ] Error handling — panics vs errors across the API
 - [ ] Suggested fixes — how fixes relate to diagnostics, multiple fix options per diagnostic
-- [ ] Fixed-point vs single-pass — whether a rule's output is re-processed by other rules in the same run
+- [x] Fixed-point vs single-pass — single-pass by design (one AST walk per file, replacements applied once at the end, no re-scanning). Runner may later grow an opt-in option to iterate with a round cap if real codemods need it.
 
 ## Typed rules
 - [ ] Best-effort type checking and local reference resolution

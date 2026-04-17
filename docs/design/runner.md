@@ -158,6 +158,18 @@ If two handlers produced replacements for the same node, report an error.
 
 Call `Collector.OnFileResult()` with the file's diagnostics and replacements.
 
+### Single-pass execution
+
+A run consists of **one** AST walk per file. Replacements produced by rules are collected during the walk and applied to the file text once at the end; they are **not** re-scanned by other rules in the same run.
+
+Consequences:
+
+- A rule cannot depend on another rule's output materializing first. Rules that need cleanup after a transformation (e.g., collapsing a new empty block) must express that in their own `Replacement`, not rely on a second rule.
+- Conflict detection runs once, on the flat set of `TextEdit`s produced in the pass. The state space stays bounded.
+- Termination is trivial. No possibility of rule pairs ping-ponging in a loop.
+
+This is a deliberate simplicity choice; if iterative codemods turn out to be common, the runner may later grow an option to re-run until a fixed point (with a safety cap on rounds). Until then, users who need multi-pass behaviour run the tool more than once.
+
 ## Rule Lifecycle
 
 The `RuleFunc` is called in two phases:
