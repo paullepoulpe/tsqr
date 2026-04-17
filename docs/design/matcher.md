@@ -41,6 +41,39 @@ type Searchable interface {
 
 These are separate concerns: `Indexable` is about *which nodes* to check within a file, `Searchable` is about *which files* to check.
 
+### Name-keyed dispatch
+
+`Kinds()` alone is a coarse filter. When many rules target identifiers — or property accesses named specific things — every `Identifier` or `PropertyAccessExpression` node triggers `Match` on every such rule. To narrow further, matchers can optionally expose the specific names they care about via two capability interfaces:
+
+```go
+type NamedIdentifier interface {
+    IdentifierNames(ctx MatchContext) []string
+}
+
+type NamedPropertyAccess interface {
+    PropertyAccessNames(ctx MatchContext) []string
+}
+```
+
+- **NamedIdentifier** — a matcher that only fires on identifiers with specific names declares them here. The engine builds a `(KindIdentifier, name)` index and dispatches the matcher only when an identifier's text matches one of the declared names.
+- **NamedPropertyAccess** — same shape, keyed on the property name of a `PropertyAccessExpression` (the `.foo` part).
+
+Both are **capability interfaces** in the `io.Closer` / `http.Flusher` style: a matcher implements them only when it actually has a narrowing key. An interface-assertion is a meaningful signal — no empty-slice sentinel. Matchers that trigger on these kinds without a fixed name simply don't implement the interface and fall back to kind-only dispatch.
+
+Scope is intentionally narrow — just these two kinds. `Identifier` and `PropertyAccessExpression` are the high-frequency nodes where name-keyed dispatch pays off most. Other kinds (string literals, binary operators, etc.) are deferred until there's a demonstrated need.
+
+Examples:
+
+| Matcher | Implements |
+|---|---|
+| `Import` of a named export (local name `log`) | `NamedIdentifier` returning `["log"]` |
+| `Import` of a namespace export (export `log`) | `NamedPropertyAccess` returning `["log"]` |
+| `Pattern("log")` | `NamedIdentifier` returning `["log"]` |
+| `Pattern("%e.log")` | `NamedPropertyAccess` returning `["log"]` |
+| `Pattern("console.log(%e)")` | neither (root is `CallExpression`) |
+
+`MatchContext` is in the signature because matchers like `Import` resolve names through the per-file import map.
+
 ### TopLevelMatcher
 
 `TopLevelMatcher` combines all three interfaces. It is the type required by `Rule.On()`:
@@ -146,6 +179,48 @@ msg := &tsqr.Capture{}
 // Pattern is a TopLevelMatcher. Each %e/%s position takes a Matcher.
 tsqr.Pattern("oldLogger.log(%e)", msg)
 ```
+
+#### Pattern and name-keyed dispatch
+
+`Pattern` conditionally implements `NamedIdentifier` or `NamedPropertyAccess` based on the parsed root. Rather than a single `Pattern` type returning `nil` from the methods when not applicable, the factory wraps a shared base `*pattern` in a thin outer type that carries the capability method — the type system reflects which kinds of narrowing the value supports.
+
+```go
+// Shared behaviour: Match, Kinds, PendingQuery, …
+type pattern struct { /* ... */ }
+
+// Adds NamedIdentifier for patterns whose root is a bare identifier.
+type namedIdentPattern struct {
+    *pattern
+    name string
+}
+func (p *namedIdentPattern) IdentifierNames(ctx MatchContext) []string {
+    return []string{p.name}
+}
+
+// Adds NamedPropertyAccess for patterns whose root is a PropertyAccessExpression
+// with a literal property name.
+type namedPropPattern struct {
+    *pattern
+    name string
+}
+func (p *namedPropPattern) PropertyAccessNames(ctx MatchContext) []string {
+    return []string{p.name}
+}
+
+func Pattern(s string, ms ...Matcher) TopLevelMatcher {
+    base := buildPattern(s, ms)
+    switch {
+    case base.root.Kind == ast.KindIdentifier:
+        return &namedIdentPattern{pattern: base, name: base.root.Text()}
+    case isLiteralPropAccess(base.root):
+        return &namedPropPattern{pattern: base, name: propName(base.root)}
+    default:
+        return base
+    }
+}
+```
+
+Patterns whose root is neither kind (`CallExpression`, `BinaryExpression`, etc.) return the base `*pattern`, which implements neither capability interface and uses kind-only dispatch.
 
 Since placeholder positions accept any `Matcher`, you can use custom matchers — not just `Capture`:
 

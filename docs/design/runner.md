@@ -131,22 +131,24 @@ for _, ruleFunc := range runner.Rules {
 
 #### e. Walk the AST (single pass)
 
-Walk the AST once using the combined handler map:
+Walk the AST once using the combined handler maps. Handlers are registered under two indexes — a kind-only map and a `(kind, name)` map for handlers that opted into name-keyed dispatch via `NamedIdentifier` / `NamedPropertyAccess` (see [matcher.md](matcher.md)):
 
 ```go
 walkAST(sourceFile, func(node *ast.Node) {
-    handlers, ok := combinedHandlers[node.Kind]
-    if !ok {
-        return
+    // Kind-only handlers: fire for every node of this Kind.
+    for _, h := range combinedHandlers[node.Kind] {
+        fire(h, node)
     }
-    for _, h := range handlers {
-        if h.matcher.Match(fileCtx, node) {
-            ruleCtx := &RuleContext{fileCtx: fileCtx, node: node, rule: h.rule}
-            h.callback(ruleCtx)
+    // Name-keyed handlers: only for Identifier / PropertyAccessExpression nodes.
+    if name, ok := nameOf(node); ok {
+        for _, h := range combinedHandlersByName[nameKey{node.Kind, name}] {
+            fire(h, node)
         }
     }
 })
 ```
+
+`nameOf` returns the identifier text for `KindIdentifier` and the property name text for `KindPropertyAccessExpression`; it yields `false` for other kinds.
 
 #### f. Check for conflicts
 
