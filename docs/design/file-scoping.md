@@ -1,14 +1,20 @@
 # File Scoping
 
-## Problem
+## Goal
 
-Processing every file in a project is wasteful when rules are declarative enough to determine which files are relevant upfront. A rule matching `Import{Module: "old-logger"}` only needs to run on files that reference `"old-logger"`.
+File scoping is a **sound over-approximation** of the files a rule could match against. The runner visits every file where a rule *might* match (possibly more), never fewer. To rule authors it should look as if rules ran against every file in the corpus — `Searchable` is an invisible performance optimization.
 
-## Design
+Soundness property: every file that could possibly match is included.
+Performance assumption: even coarse queries return orders of magnitude fewer files than the full corpus.
 
-### Searchable Matchers
+## Invariants
 
-Matchers that can narrow the file set implement the `Searchable` interface:
+- Every matcher registered via `On()` must produce *some* bounded query. There is no "scan all files" fallback — any matcher that cannot narrow the file set (however loosely) is rejected at startup.
+- Over-approximation is always sound. Tight queries are a performance optimization; coarse queries are correct.
+
+## Searchable
+
+Matchers that participate in file scoping implement `Searchable`:
 
 ```go
 type Searchable interface {
@@ -16,53 +22,110 @@ type Searchable interface {
 }
 ```
 
-This is invisible to the rule author — they just write `&tsqr.Module{Path: "old-logger"}`. The matcher internally knows how to produce a query.
+`TopLevelMatcher` embeds `Searchable`, so every matcher passed to `On()` is `Searchable` by construction.
 
-### PendingQuery
+## PendingQuery and Providers
 
-A `PendingQuery` is a self-contained, batchable query that knows how to resolve itself into a file set:
+A `PendingQuery` is opaque data owned by the matcher author. The engine never interprets it directly.
 
 ```go
 type PendingQuery interface {
-    // Merge another query of the same concrete type into this one
-    Merge(other PendingQuery)
-    // Execute the (potentially merged) query, return the file set
-    Execute() ([]string, error)
+    // Marker — no methods the engine calls directly.
 }
 ```
 
-Each matcher type provides its own `PendingQuery` implementation. For example, `Import` produces an `importQuery` that searches for module paths. A hypothetical `Symbol` matcher would produce a `symbolQuery` that queries a code index. Each implementation brings its own backend — the engine never sees it.
+Queries are **executed by providers**, not by the queries themselves. Each concrete `PendingQuery` Go type is associated with exactly one provider instance per run:
 
-### Sub-matchers
-
-`Pattern` delegates to its child matchers. If a child is `Searchable`, `Pattern` uses its query. Multiple children's queries are intersected.
-
-### Engine Pipeline
-
-The engine orchestrates file scoping generically:
-
-```
-1. Planning: call RuleFuncs with RulePlanners, collect TopLevelMatchers (and their Searchable queries)
-2. Group: group PendingQuery objects by concrete Go type
-3. Merge: within each group, merge all queries into one batched query
-4. Execute: call Execute() on each merged query → file set per group
-5. Combine: union file sets across all handlers → final files to process
+```go
+type QueryProvider interface {
+    // Execute a batch of queries of this provider's query type.
+    // Returns the union of files that any of these queries could match.
+    Execute(queries []PendingQuery) ([]string, error)
+}
 ```
 
-The engine never looks inside the queries. It groups by type, merges, and executes.
+### Why providers, not per-query Execute
 
-File sets are **unioned** across handlers because each `On()` handler is independent — a file is relevant if *any* handler could match in it. Within a single handler that has multiple `Searchable` sub-matchers (e.g., a `Pattern` with two `Import` children), those sub-matcher queries are **intersected** (a file must satisfy all sub-matchers for that handler to match).
+- A provider owns a backend (grep client, code index, LSP connection). It is configured once per run and reused for every query of its type.
+- Providers receive whole batches, so they can coalesce many queries into one backend call (e.g., one grep invocation that searches for all 50 substrings across the corpus).
 
-### Batching
+### Grouping and execution
 
-Queries of the same concrete type are merged into a single batch. For example, if 50 rules reference different modules, all their `importQuery` objects merge into one query that searches for all 50 module paths in a single call.
+The engine groups queries by the concrete Go type of the `PendingQuery`. For each group:
 
-### Soundness
+1. Resolve the provider for that type (see below).
+2. Hand the provider the full batch of queries of that type from all rules.
+3. Receive a file set back.
 
-File scoping is always sound because `On()` requires a `TopLevelMatcher`, which includes `Searchable`. Every handler registered with `On()` provides a `PendingQuery`, so there is no fallback to "all files." If a matcher cannot express a file-scoping query, it cannot be used with `On()`.
+The final file list is the **union of all groups' file sets**. Intersection across handlers is not attempted — it is always sound to over-approximate, and batching by type deliberately loses handler boundaries in exchange for maximal coalescing.
 
-### Indexed Matchers
+### Provider resolution
 
-For matchers backed by a code index (rather than text search), the `PendingQuery` can return not just file paths but also positions within those files. The matcher stores these results internally and uses them in `Match()` for fast position-based lookups instead of structural matching.
+By default, providers are resolved invisibly:
 
-This is transparent to the engine — it still just calls `PendingQuery.Execute()` for file sets. The position optimization is internal to the matcher.
+- A query type declares how to create its provider (e.g., a factory function associated with the type).
+- The engine calls the factory once per run, on first use of a query of that type, and caches the instance.
+
+The `Runner` exposes two optional hooks for non-default cases:
+
+```go
+type Runner struct {
+    Rules             []RuleFunc
+    ProviderOverrides map[reflect.Type]QueryProvider // keyed by query Go type
+    Config            Config                         // passed to default factories
+}
+```
+
+- `ProviderOverrides` lets tests inject fakes or users swap backends (grep → code index → LSP).
+- `Config` is a configuration bag passed to default factories (corpus root, auth, endpoints, etc.).
+
+Rule-authoring code never references providers — matchers don't take them at construction, queries don't carry them. This keeps rule definitions pure and portable across environments.
+
+## Shared Query Types
+
+### TextQuery
+
+`TextQuery` is the one query type tsqr ships. It represents "files containing any of these substrings" and is backed by a default grep/ripgrep provider over a configured corpus root.
+
+```go
+type TextQuery struct {
+    Substrings []string
+}
+```
+
+Composing matchers (e.g., `Pattern`) rely on `TextQuery` because they can build it generically from literal identifiers in their input. Custom matchers may use it too when a richer query type isn't warranted.
+
+### Custom query types
+
+Matcher authors may define their own `PendingQuery` types alongside their matcher and ship a provider. Typical cases: a `SymbolIndexQuery` backed by a code index, a `TypeQuery` backed by tsgo's type checker. These are opaque to the engine; they participate in scoping exactly like `TextQuery` — grouped by Go type, executed by their provider, unioned into the final file set.
+
+Matchers should pick the richest query type their backend supports; if no richer backend is configured, falling back to `TextQuery` is the correct over-approximation.
+
+## Pattern and Composition
+
+`Pattern` is a composing matcher. Its `PendingQuery` is a composed query that:
+
+- Extracts the literal identifiers from the parsed pattern AST and treats them as a `TextQuery`.
+- Collects the `PendingQuery` of every `Searchable` child (e.g., `Import` placeholders).
+- Represents the **intersection** of all of the above.
+
+The composed query is opaque to the engine. Its `Execute()` (via its own provider) resolves the sub-queries internally, intersects the results, and returns the file set.
+
+Consequence: queries contained inside a `Pattern` are not batched with queries of the same type from other handlers. This is an accepted cost — Pattern-local intersection yields tighter scoping for that one handler, and cross-handler batching at the engine level still applies to non-Pattern queries.
+
+### Pattern with no narrowing information
+
+A pattern with no literal identifiers and no `Searchable` children — e.g., `Pattern("%e", cap)` with a plain `Capture` — has no way to produce a bounded query. This is a **startup error**. Such patterns are almost always mistakes (matching any expression in any file is pathological); forcing rule authors to narrow their patterns is the right default.
+
+## Engine Pipeline
+
+```
+1. Planning: call RuleFuncs with RulePlanners; collect TopLevelMatchers registered via On().
+2. Collect queries: call Searchable.PendingQuery() on each registered matcher.
+3. Group by concrete Go type of PendingQuery.
+4. Per group: resolve provider (override → cached factory result → first-use factory call); call provider.Execute(batch).
+5. Union file sets across all groups → final file list.
+6. Reject at step 4 if any query type has no registered provider or factory.
+```
+
+The engine treats every `PendingQuery` as opaque data: it groups, dispatches to providers, and unions results. It does not know about AND/OR composition, intersection, or individual query semantics.
