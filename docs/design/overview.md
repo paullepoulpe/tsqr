@@ -66,7 +66,7 @@ Two interfaces extend matching for performance and file discovery:
 
 - **`Rule`** — Interface received by `RuleFunc`. Has two implementations: `RulePlanner` (planning phase) and `RuleExecutor` (per-file execution). ([rule.md](rule.md))
 - **`RuleContext`** — Passed to `On()` callbacks. Provides `Report()`, `Replace()`, `InsertBefore()`, `InsertAfter()`, and access to `Node()`, `SourceFile()`, `TypeChecker()`.
-- **Typed rules** — Rules call `RequiresTypes()` to signal they need type information. The runner sets up type-checking for the entire run if any rule requires it.
+- **Typed rules** — Rules call `RequireTypes(req)` with `Never` / `WhenAvailable` / `Always` to declare how much they depend on type information. The runner sets up a typed program if any rule asks for `WhenAvailable` or `Always`. `ctx.TypeChecker()` always returns a checker — a full program checker for typed files, a single-file isolated one for untyped files.
 
 ### Runner
 

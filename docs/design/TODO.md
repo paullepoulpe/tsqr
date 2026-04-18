@@ -32,13 +32,13 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Rules
 - [x] Rule API (basic shape, On() semantics, conflicting replacements)
-- [x] Typed vs untyped rules — RequiresTypes() marker, single Matcher interface, nil TypeChecker when untyped
+- [x] Typed vs untyped rules — RequireTypes(Never/WhenAvailable/Always), checker always instantiated, ctx.TypeChecker() always returns something (full program checker on typed files, isolated single-file checker otherwise)
 - [ ] Error handling — panics vs errors across the API
 - [ ] Suggested fixes — how fixes relate to diagnostics, multiple fix options per diagnostic
 - [x] Fixed-point vs single-pass — single-pass by design (one AST walk per file, replacements applied once at the end, no re-scanning). Runner may later grow an opt-in option to iterate with a round cap if real codemods need it.
 
 ## Typed rules
-- [ ] Best-effort type checking and local reference resolution
+- [x] Best-effort type checking and local reference resolution — WhenAvailable mode runs on every file, falls back to a single-file isolated checker on untyped files; ctx.HasFullTypes() lets rules branch on which checker they got
 - [ ] Writing tests for typed rules
 - [ ] Make safety-web rules check the types of the receiver
 

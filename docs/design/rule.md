@@ -7,7 +7,7 @@
 ```go
 type Rule interface {
     On(m TopLevelMatcher, fn func(ctx *RuleContext))
-    RequiresTypes()
+    RequireTypes(req TypeRequirement)
     SetName(name string)
     SetDescription(desc string)
 }
@@ -40,13 +40,28 @@ func MigrateLogger(r tsqr.Rule) {
 
 ## Typed Rules
 
-Rules that need type information (e.g., "is this expression a `Promise`?") declare it upfront:
+Rules declare what they need from the type checker via `RequireTypes`. The argument picks one of three levels:
 
 ```go
-func NoFloatingPromises(r *tsqr.Rule) {
-    r.Name = "no-floating-promises"
-    r.Description = "Disallow unhandled promises"
-    r.RequiresTypes()
+type TypeRequirement int
+
+const (
+    Never         TypeRequirement = iota // default: rule runs everywhere, no typed program is set up on its behalf
+    WhenAvailable                        // rule runs everywhere; gets real types on typed files, degraded checker on untyped
+    Always                               // rule only runs on files in a typed program; skipped otherwise
+)
+
+// On Rule:
+func (r Rule) RequireTypes(req TypeRequirement)
+```
+
+Example:
+
+```go
+func NoFloatingPromises(r tsqr.Rule) {
+    r.SetName("no-floating-promises")
+    r.SetDescription("Disallow unhandled promises")
+    r.RequireTypes(tsqr.Always)
 
     expr := &tsqr.Capture{}
 
@@ -59,9 +74,17 @@ func NoFloatingPromises(r *tsqr.Rule) {
 }
 ```
 
-`RequiresTypes()` is a marker — it signals to the runner that type-checking is needed. The runner inspects all rules during the planning phase: if **any** rule has called `RequiresTypes()`, the entire run uses type-checking (derives tsconfig from the discovered files and sets up the checker). This is simpler than per-file branching.
+### Runner behavior
 
-When types are available, `ctx.TypeChecker()` returns the checker. When types are not available (no typed rules in the run), `ctx.TypeChecker()` returns nil. A typed matcher that calls `TypeChecker()` in an untyped run will get a nil — it's the rule author's responsibility to pair type-dependent logic with `RequiresTypes()`.
+`RequireTypes` is inspected during the planning phase. If **any** rule calls it with `WhenAvailable` or `Always`, the runner sets up a typed program (tsconfig discovery, lib files, cross-file module resolution). If every rule is `Never` (or doesn't call `RequireTypes`), no typed program is set up.
+
+Per file, each rule is dispatched according to its declared requirement:
+
+- `Never` — always runs. `ctx.TypeChecker()` returns a single-file isolated checker; most type queries return loose / `any`.
+- `WhenAvailable` — always runs. `ctx.TypeChecker()` returns the full program checker when the file is typed, and a single-file isolated checker when it isn't. The rule is expected to degrade gracefully (e.g., via `ctx.HasFullTypes()`).
+- `Always` — runs only on typed files. Skipped silently on untyped files.
+
+`ctx.TypeChecker()` is never nil. This lets engine internals (scope resolution for import references, `EnsureImport` collision detection) rely on a checker uniformly without branching on rule configuration.
 
 ## RuleContext
 
@@ -86,7 +109,8 @@ func (ctx *RuleContext) InsertAfter(node *ast.Node, r Replacement)
 
 - **`Node()`** — the AST node that triggered the `On()` handler (i.e., the node matched by the `TopLevelMatcher`).
 - **`SourceFile()`** — the full source file AST. Useful for reading surrounding context or getting the file path.
-- **`TypeChecker()`** — the type checker, or nil if no rule in the run called `RequiresTypes()`.
+- **`TypeChecker()`** — always returns a checker. Full program checker when the file is in a typed program; single-file isolated checker otherwise. See "Typed Rules" above.
+- **`HasFullTypes()`** — true when `TypeChecker()` is a full program checker for this file; false when it's an isolated single-file checker. Used by `WhenAvailable` rules to decide whether to run the type-dependent path or degrade.
 - **`Report(node, message)`** — emit a diagnostic anchored to `node`.
 - **`Replace(node, r)`** — replace `node`'s source text with the output of `r`. The node can be `ctx.Node()` or any captured child node.
 - **`InsertBefore(node, r)`** — insert the output of `r` before `node` in the source text.
