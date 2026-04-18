@@ -43,7 +43,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [ ] Make safety-web rules check the types of the receiver
 
 ## Runner
-- [ ] Running based on a tsconfig
+- [x] Running based on a tsconfig — explicit TsconfigPaths []string on RunOptions; one typed program per listed tsconfig; per-file routing via the tsconfig's include set; isolated checker fallback for uncovered files; notices emitted when Always rules skip (opt-out via SilentUntyped). Orthogonal to Corpus-driven file discovery.
 
 ## Import system
 - [ ] Supporting other types of imports (e.g. Closure JavaScript)

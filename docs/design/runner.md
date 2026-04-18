@@ -24,13 +24,38 @@ The runner supports two modes of file input:
 func (runner *Runner) Run(opts RunOptions) error
 
 type RunOptions struct {
-    Files []string // Explicit file list — if empty, autosearch is used
+    Files          []string // Explicit file list — if empty, autosearch is used
+    TsconfigPaths  []string // tsconfig files used to set up typed programs
+    SilentUntyped  bool     // suppress the per-file notice when Always rules skip
 }
 ```
 
 In autosearch mode, the runner collects `PendingQuery`s from all `On()` registrations, groups them by concrete Go type, hands each group to its provider, and unions the returned file sets. There is no "scan all files" fallback — all matchers registered via `On()` must produce a bounded query. Over-approximation is allowed and expected; the file set is sound (every file where a rule could match is included), not minimal.
 
 Results are streamed to the `ResultCollector` as each file is processed — the runner does not buffer all results in memory or write to disk.
+
+## Typed Programs
+
+When any rule requires types (see [rule.md](rule.md) — `RequireTypes` with `WhenAvailable` or `Always`), the runner sets up **typed programs** from `TsconfigPaths`.
+
+### Discovery and scoping
+
+- **Explicit only.** `TsconfigPaths` is a list of paths. The runner does not walk the filesystem looking for `tsconfig.json` and does not infer paths from the file set. Users who want types supply paths directly.
+- **One program per listed tsconfig.** The runner loads each path into an independent typed program via tsgo.
+- **Orthogonal to file discovery.** `Files` / autosearch determines *which files to process*. `TsconfigPaths` determines *how to type them*. The two sets are independent; a file processed by the runner does not need to be in any tsconfig's include set, and a file in a tsconfig that isn't surfaced by Corpus or `Files` is not processed.
+
+### Per-file routing
+
+For each processed file, the runner finds the first program whose tsconfig covers the file (via that tsconfig's `include` / `files` / `exclude` semantics, as interpreted by tsgo).
+
+- **Covered** → the file's checker is the full program checker. `ctx.HasFullTypes()` is true.
+- **Not covered by any program** → the file's checker is a single-file isolated checker. `ctx.HasFullTypes()` is false. Rules requiring `Always` are skipped on this file.
+
+### Notices for skipped `Always` rules
+
+When an `Always` rule is skipped on a file because no tsconfig covers it, the runner emits a notice through the `ResultCollector`, one per `(file, rule)` pair. This surfaces typed-coverage gaps without failing the run. `RunOptions.SilentUntyped` suppresses these notices for workflows that don't care.
+
+The notice shape is analogous to a `Diagnostic` but tagged as a notice — runners / CLIs present them differently from real diagnostics.
 
 ## ResultCollector
 
