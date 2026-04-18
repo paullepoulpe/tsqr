@@ -20,7 +20,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Replacement diffing — automatic text-level diff to minimize TextEdits, reduces false conflicts
 - [ ] Import insertion formatting
 - [ ] Template output whitespace
-- [ ] EnsureImport name collisions — clashes with existing bindings or across rules adding different modules that export the same name
+- [x] EnsureImport name collisions — default to export name; on collision, fall back to modulePrefix(module) + PascalCase(export); further collisions append numeric suffixes. UsedNames is a live per-file set of module-scope bindings plus a hardcoded list of common ECMAScript/browser/Node/worker globals.
 - [x] Insert/replace ordering — all ops lower to TextEdits; conflict iff character ranges overlap after decomposition. Zero-width edits at the same offset compose; ordering among them is unspecified until a real test needs it.
 
 ## Project structure

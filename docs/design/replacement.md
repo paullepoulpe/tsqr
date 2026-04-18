@@ -63,7 +63,54 @@ func (imp *Import) Text(ctx ReplacementContext) string {
 }
 ```
 
-When adding a new import, the local name defaults to the export name (e.g., export `"log"` → `import { log } from "..."`).
+When adding a new import, the local name defaults to the export name (e.g., export `"log"` → `import { log } from "..."`). If that name is already taken, the engine mangles — see below.
+
+### EnsureImport collisions
+
+`EnsureImport(module, export)` is idempotent per `(module, export)` pair: subsequent calls with the same pair return the same local name, whether the import already existed in the file or was added by a prior call in the same run.
+
+When a new import is needed and the default local name (the export name) clashes with an existing binding, the engine picks an alternative:
+
+```
+name := export
+if name ∈ UsedNames:
+    name = modulePrefix(module) + PascalCase(export)
+if name ∈ UsedNames:
+    name = name + "_2", "_3", ... until free
+```
+
+- `modulePrefix` derives an identifier-safe camelCase prefix from the module path: strip `@scope/` if present, drop file extensions, take the last non-trivial segment (skip `index`), convert kebab/snake to camelCase. Examples: `old-logger` → `oldLogger`; `@company/old-logger/utils` → `utils`; `./utils/logger` → `logger`; `lodash-es` → `lodashEs`.
+- For default and namespace imports there is no export name; the starting local name is just `modulePrefix(module)`. Further collisions append numeric suffixes.
+- The engine returns the chosen local name from `EnsureImport`. Rules that compose via `Import` as a `Replacement` never see the name directly — `Template` splices it automatically.
+
+#### UsedNames
+
+`UsedNames` is a per-file set of identifiers the engine treats as already taken at module scope. It's built once during the initial parse (no extra walk) from:
+
+- Import specifiers in existing `ImportDeclaration`s (same data the import map already needs).
+- `VariableStatement` bindings (`const`/`let`/`var`), including destructuring and nested patterns.
+- `FunctionDeclaration`, `ClassDeclaration`.
+- `InterfaceDeclaration`, `TypeAliasDeclaration`, `EnumDeclaration`.
+- Re-exported names from `export` declarations.
+
+The set is **live**: each `EnsureImport` that allocates a new local name adds to it, so subsequent calls in the same run see the up-to-date state.
+
+Inner-scope bindings (parameters, local `let`/`const` inside a function) are intentionally not tracked. Imports live at module scope; shadowing them from an inner scope doesn't affect whether the import itself compiles or resolves.
+
+#### Hardcoded globals
+
+`UsedNames` is seeded with a curated list of common global identifiers so `EnsureImport` never proposes a local name that would shadow one. The list is conservative — a fixed universe that covers ECMAScript, browser, Node, and worker environments without trying to be exhaustive of every DOM type:
+
+- **ECMAScript constructors** — `Array`, `Object`, `Map`, `Set`, `WeakMap`, `WeakSet`, `Date`, `RegExp`, `Error`, `Promise`, `Proxy`, `Reflect`, `Symbol`, `BigInt`, `Number`, `String`, `Boolean`, `Function`.
+- **Typed arrays** — `Int8Array`, `Uint8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`, `Float32Array`, `Float64Array`, `BigInt64Array`, `BigUint64Array`.
+- **Error subtypes** — `TypeError`, `RangeError`, `SyntaxError`, `ReferenceError`, `URIError`, `EvalError`.
+- **ECMAScript values** — `Math`, `JSON`, `console`, `globalThis`, `undefined`, `NaN`, `Infinity`.
+- **ECMAScript functions** — `parseInt`, `parseFloat`, `isNaN`, `isFinite`, `encodeURI`, `encodeURIComponent`, `decodeURI`, `decodeURIComponent`.
+- **Browser / DOM** — `window`, `document`, `navigator`, `location`, `history`, `screen`, `fetch`, `alert`, `confirm`, `prompt`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `requestAnimationFrame`, `cancelAnimationFrame`, `localStorage`, `sessionStorage`, `indexedDB`, `URL`, `URLSearchParams`, `Headers`, `Request`, `Response`, `Event`, `CustomEvent`, `EventTarget`, `FormData`, `Blob`, `File`, `FileReader`, `XMLHttpRequest`, `WebSocket`, `AbortController`, `AbortSignal`.
+- **Node** — `process`, `Buffer`, `global`, `require`, `module`, `exports`, `__dirname`, `__filename`, `setImmediate`, `clearImmediate`.
+- **Workers / shared** — `self`, `postMessage`, `importScripts`.
+
+The list is hardcoded rather than environment-sniffed because a file's target environment isn't always knowable from inside the tool. Extending the list (or letting rules/runner extend it) is a future option if real collisions surface.
 
 ### Template
 
