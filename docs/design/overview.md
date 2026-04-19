@@ -29,8 +29,11 @@ func MigrateLogger(r tsqr.Rule) {
     msg := &tsqr.Capture{}
 
     r.On(tsqr.Pattern("%e(%e)", oldLog, msg), func(ctx *tsqr.RuleContext) {
-        ctx.Report(ctx.Node(), "Use new-logger instead.")
-        ctx.Replace(ctx.Node(), tsqr.Template("%e(%e)", newLog, msg))
+        ctx.Report(
+            ctx.Node(),
+            "Use new-logger instead.",
+            tsqr.Replace(ctx.Node(), tsqr.Template("%e(%e)", newLog, msg)),
+        )
     })
 }
 ```

@@ -22,6 +22,43 @@ type ReplacementContext interface {
 
 Both `MatchContext` and `ReplacementContext` can be implemented by the same underlying struct, but the interfaces keep the concerns separate.
 
+## Fix
+
+A `Fix` is a composable value describing one or more edits to apply together. It is constructed from free-standing factories, mirroring how `Pattern` / `Template` are values rather than method calls:
+
+```go
+tsqr.Replace(node, r)      Fix   // replace node's source text with r's output
+tsqr.InsertBefore(node, r) Fix   // insert r before node
+tsqr.InsertAfter(node, r)  Fix   // insert r after node
+
+// Composition
+tsqr.Combine(fixes ...Fix) Fix
+func (Fix) And(other Fix)  Fix   // fluent form
+```
+
+Any node in the file is a valid target — not just `ctx.Node()`.
+
+Constructing a `Fix` does nothing by itself. The engine sees a `Fix` only when a rule submits it via one of:
+
+- `ctx.Apply(fix)` — pure codemod path, no diagnostic.
+- `ctx.Report(node, msg, fix)` — linter-style canonical fix, applied in `--fix` / apply mode. Pass `nil` as the `fix` argument for a diagnostic with no canonical fix.
+- `ctx.Report(node, msg, fix, tsqr.Suggestion{Label: "...", Fix: s1}, ...)` — labeled alternatives, surfaced as LSP code actions but not auto-applied.
+
+`Fix` is an interface type so `nil` is a legitimate "no fix" value. A single `Report` can carry a canonical `Fix` plus multiple `Suggestion` alternatives.
+
+### Node references
+
+`Replace` / `InsertBefore` / `InsertAfter` capture the given `*ast.Node` at construction time. These node pointers are only meaningful within the current callback — they refer to the current file's AST, which is released after the pass. Constructing a `Fix` in one callback and applying it in another callback (e.g., on a different file) is not supported.
+
+### Convenience helpers
+
+Composition enables small helpers. Examples the library provides:
+
+- `tsqr.Wrap(node, before, after)` — `Combine(InsertBefore(node, before), InsertAfter(node, after))`.
+- `tsqr.Remove(node)` — `Replace(node, tsqr.Empty)` where `Empty` is a Replacement that emits `""`.
+
+Rule authors can write their own.
+
 ## Built-in Replacements
 
 ### Capture (dual role)
@@ -136,8 +173,11 @@ func MigrateLogger(r *tsqr.Rule) {
     msg := &tsqr.Capture{}
 
     r.On(tsqr.Pattern("%e(%e)", oldLog, msg), func(ctx *tsqr.RuleContext) {
-        ctx.Report(ctx.Node(), "Use new-logger instead.")
-        ctx.Replace(ctx.Node(), tsqr.Template("%e(%e)", newLog, msg))
+        ctx.Report(
+            ctx.Node(),
+            "Use new-logger instead.",
+            tsqr.Replace(ctx.Node(), tsqr.Template("%e(%e)", newLog, msg)),
+        )
     })
 }
 ```
@@ -159,11 +199,11 @@ The engine automatically diffs the original source text of the replacement range
 
 ### How it works
 
-1. Rule callback calls `ctx.Replace(template)`.
-2. Engine generates the full replacement text via `template.Text(ctx)`.
+1. Rule callback submits a `Fix` via `ctx.Apply(fix)` or as the `fix` argument of `ctx.Report`.
+2. For each `Replace(node, r)` inside the `Fix`, the engine generates the full replacement text via `r.Text(ctx)`.
 3. Engine reads the original source text for the matched node's span.
 4. Engine diffs old vs new text, producing a list of minimal edits.
-5. Each edit is recorded as a `TextEdit` with absolute source positions.
+5. Each edit is recorded as a `TextEdit` with absolute source positions. `InsertBefore` / `InsertAfter` lower to zero-width `TextEdit`s directly (no diffing needed).
 
 When the old and new text are identical (no actual change), no `TextEdit` is emitted. When the entire text is different, a single `TextEdit` covering the full span is produced — same as without diffing.
 

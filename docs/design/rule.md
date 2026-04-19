@@ -32,8 +32,11 @@ func MigrateLogger(r tsqr.Rule) {
     msg := &tsqr.Capture{}
 
     r.On(tsqr.Pattern("oldLogger.log(%e)", msg), func(ctx *tsqr.RuleContext) {
-        ctx.Report(ctx.Node(), "Use newLogger instead.")
-        ctx.Replace(ctx.Node(), tsqr.Template("newLogger.log(%e)", msg))
+        ctx.Report(
+            ctx.Node(),
+            "Use newLogger instead.",
+            tsqr.Replace(ctx.Node(), tsqr.Template("newLogger.log(%e)", msg)),
+        )
     })
 }
 ```
@@ -97,26 +100,32 @@ type RuleContext struct { ... }
 func (ctx *RuleContext) Node() *ast.Node
 func (ctx *RuleContext) SourceFile() *ast.SourceFile
 func (ctx *RuleContext) TypeChecker() *checker.Checker
+func (ctx *RuleContext) HasFullTypes() bool
 
-// Diagnostics
-func (ctx *RuleContext) Report(node *ast.Node, message string)
+// Transformations — apply a Fix without emitting a diagnostic
+func (ctx *RuleContext) Apply(fix Fix)
 
-// Replacements
-func (ctx *RuleContext) Replace(node *ast.Node, r Replacement)
-func (ctx *RuleContext) InsertBefore(node *ast.Node, r Replacement)
-func (ctx *RuleContext) InsertAfter(node *ast.Node, r Replacement)
+// Diagnostics — emit a diagnostic; optionally attach a canonical fix and/or suggestions
+func (ctx *RuleContext) Report(node *ast.Node, message string, fix Fix, suggestions ...Suggestion)
+
+type Suggestion struct {
+    Label string
+    Fix   Fix
+}
 ```
 
 - **`Node()`** — the AST node that triggered the `On()` handler (i.e., the node matched by the `TopLevelMatcher`).
 - **`SourceFile()`** — the full source file AST. Useful for reading surrounding context or getting the file path.
 - **`TypeChecker()`** — always returns a checker. Full program checker when the file is in a typed program; single-file isolated checker otherwise. See "Typed Rules" above.
 - **`HasFullTypes()`** — true when `TypeChecker()` is a full program checker for this file; false when it's an isolated single-file checker. Used by `WhenAvailable` rules to decide whether to run the type-dependent path or degrade.
-- **`Report(node, message)`** — emit a diagnostic anchored to `node`.
-- **`Replace(node, r)`** — replace `node`'s source text with the output of `r`. The node can be `ctx.Node()` or any captured child node.
-- **`InsertBefore(node, r)`** — insert the output of `r` before `node` in the source text.
-- **`InsertAfter(node, r)`** — insert the output of `r` after `node` in the source text.
+- **`Apply(fix)`** — apply a `Fix` without emitting a diagnostic. Used by pure codemod rules.
+- **`Report(node, message, fix, suggestions...)`** — emit a diagnostic anchored to `node`. Pass `nil` for `fix` if the diagnostic has no canonical fix. Suggestions are optional variadic alternatives, each labeled.
 
-All methods that take a node accept any node in the file — not just `ctx.Node()`. This allows rules to report on or replace captured child nodes.
+`Fix` is an interface value constructed from free-standing factories (`tsqr.Replace`, `tsqr.InsertBefore`, `tsqr.InsertAfter`) and composed with `tsqr.Combine` or the `Fix.And` method; see [replacement.md](replacement.md). Constructing a `Fix` does nothing by itself — submission happens via `ctx.Apply(fix)` or the `fix` argument of `ctx.Report`.
+
+The canonical fix is applied in `--fix` / apply mode. Suggestions are surfaced as LSP code actions only and not applied automatically. A single `Report` can carry both a canonical fix and multiple suggestions.
+
+All node-accepting functions accept any node in the file — not just `ctx.Node()`. Edits can target captured child nodes just as naturally.
 
 ## Rule Metadata
 
