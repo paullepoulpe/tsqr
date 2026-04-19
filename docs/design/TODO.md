@@ -33,7 +33,7 @@ Topics to discuss and document. Check off as they are resolved.
 ## Rules
 - [x] Rule API (basic shape, On() semantics, conflicting replacements)
 - [x] Typed vs untyped rules — RequireTypes(Never/WhenAvailable/Always), checker always instantiated, ctx.TypeChecker() always returns something (full program checker on typed files, isolated single-file checker otherwise)
-- [ ] Error handling — panics vs errors across the API
+- [x] Error handling — panic on construction-time programmer errors (Pattern/Template/Replace/Insert*). Runner.Run returns an error only for fatal setup conditions; per-file failures (parse errors, panics from rule callbacks or matcher Match) are recovered at the file boundary and surfaced as FileError entries on the FileResult.
 - [x] Suggested fixes — Fix is a composable value constructed from free-standing factories (Replace/InsertBefore/InsertAfter/Combine/And). Applied via ctx.Apply(fix) for pure codemods, or via ctx.Report(node, msg, fix, suggestions...) for diagnostic-linked canonical fix plus labeled suggestions.
 - [x] Fixed-point vs single-pass — single-pass by design (one AST walk per file, replacements applied once at the end, no re-scanning). Runner may later grow an opt-in option to iterate with a round cap if real codemods need it.
 

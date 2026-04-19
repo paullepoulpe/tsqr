@@ -69,6 +69,7 @@ type FileResult struct {
     Diagnostics  []Diagnostic
     Replacements []TextEdit
     AddedImports []AddedImport
+    Errors       []FileError  // per-file failures — parse errors, recovered rule panics, etc.
 }
 
 type Diagnostic struct {
@@ -77,11 +78,60 @@ type Diagnostic struct {
     Message string
     Rule    string
 }
+
+type FileError struct {
+    File    string
+    Rule    string // empty for non-rule-attributable errors (parse, type setup)
+    Message string
+    Err     error  // wrapped underlying error, if any
+}
 ```
 
 The collector receives raw diagnostics and replacements per file. It's up to the caller to decide what to do with them (apply replacements, print diagnostics, aggregate, etc.).
 
 Since files are processed in parallel, `OnFileResult` may be called concurrently from multiple goroutines — the collector implementation must be safe for concurrent use.
+
+## Error Handling
+
+tsqr draws a hard line between **construction-time programmer errors** and **runtime failures**.
+
+### Construction — panic
+
+Factories called at rule-definition time panic on invalid input. These are programmer errors caught by the first test run, not conditions a caller can reasonably recover from:
+
+- `tsqr.Pattern("...")` — malformed pattern string, placeholder / matcher count mismatch.
+- `tsqr.Template("...")` — same shape as `Pattern`.
+- `tsqr.Replace(node, r)` / `InsertBefore` / `InsertAfter` — nil node.
+
+This follows the `regexp.MustCompile` convention. If dynamic patterns ever surface a real need for an error-returning variant (e.g., `ParsePattern(string) (TopLevelMatcher, error)`), that's an additive change we can make then.
+
+### Runtime — errors and the collector
+
+`Runner.Run(opts)` returns a single `error`. It is reserved for **fatal / unrecoverable** setup conditions:
+
+- Malformed `RunOptions` (conflicting fields, missing required data).
+- tsconfig load failures when a typed program was requested.
+- Missing provider for a required `PendingQuery` type.
+- Total inability to start (permission, invalid working directory).
+
+Everything else — file parse errors, checker failures on a single file, panics from rule callbacks or matcher `Match` methods — is **per-file recoverable**. The runner catches it at the per-file boundary, records a `FileError` on that file's `FileResult`, and continues. Parallel file processing is unaffected.
+
+### Rule callbacks
+
+`func(ctx *RuleContext)` has no `error` return. A panic from a callback — or from a matcher's `Match` during dispatch — is caught at the per-file boundary:
+
+1. A `FileError` is appended to the file's result, with `Rule` set to the offending rule when attributable.
+2. Other rules continue running on the same file.
+3. The per-file `FileResult` (possibly carrying diagnostics and edits from surviving rules, plus the error entry) is delivered to the collector.
+
+This prevents one buggy rule from halting an entire run while still making failures visible.
+
+### What consumers do
+
+Most consumers should:
+
+- Fail the overall run if `Run` returns a non-nil error (something is structurally broken).
+- Decide based on policy whether `FileError` entries anywhere in the stream should cause a non-zero CLI exit (typical: yes for lint mode, no for best-effort codemods).
 
 ## Execution Flow
 
