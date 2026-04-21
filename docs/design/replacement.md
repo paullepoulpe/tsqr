@@ -50,6 +50,36 @@ Constructing a `Fix` does nothing by itself. The engine sees a `Fix` only when a
 
 `Replace` / `InsertBefore` / `InsertAfter` capture the given `*ast.Node` at construction time. These node pointers are only meaningful within the current callback — they refer to the current file's AST, which is released after the pass. Constructing a `Fix` in one callback and applying it in another callback (e.g., on a different file) is not supported.
 
+### Trivia and node spans
+
+tsgo follows TypeScript's convention and exposes two start positions:
+
+- `node.Pos()` — position just after the previous token, so leading whitespace and comments are included.
+- `getStart(node)` (tsgo's `scanner.GetTokenPosOfNode` or equivalent) — position of the node's first actual token, skipping leading trivia.
+
+`node.End()` is the position just after the node's last token. Trailing trivia — comments and whitespace after that token — belongs to the *next* token in tsgo's model and is not part of the node's span in either form.
+
+**Default: leading trivia is part of the node.** This matches how refactorings usually want to treat attached comments — deleting a JSDoc-attached declaration takes the JSDoc with it; replacing a declaration replaces its comment too.
+
+| Operation | Span / position |
+|---|---|
+| `Replace(node, r)` | `[node.Pos(), node.End())` |
+| `InsertBefore(node, r)` | at `node.Pos()` (before leading trivia) |
+| `InsertAfter(node, r)` | at `node.End()` — trailing trivia belongs to the next token, so there's no symmetric question |
+| `Capture.Text(ctx)` | `source[node.Pos():node.End()]` — splicing a captured node into a `Template` brings its attached leading comment along |
+
+**Opt-out: `tsqr.SkipTrivia`.** For rules that want the node's token span only (wrapping transforms, textual splicing without dragging comments along), use the `SkipTrivia` wrapper:
+
+```go
+tsqr.Replace(tsqr.SkipTrivia(node), r)       // replaces [getStart(node), node.End())
+tsqr.InsertBefore(tsqr.SkipTrivia(node), r)  // inserts at getStart(node)
+msg.SkipTrivia().Text(ctx)                    // [getStart(), End()) for a captured node
+```
+
+`tsqr.SkipTrivia(node *ast.Node) NodeSpan` returns a lightweight `{pos, end}` value. Fix factories accept either `*ast.Node` (mapping to `[Pos(), End())`) or `NodeSpan`. `*Capture` gets a symmetric `SkipTrivia() Replacement` method for the template side.
+
+**Not handled by this knob.** Trailing-trivia cleanup (e.g., eating the `\n` after a removed statement so no blank line remains) is the formatter's job, not the Fix factory's. If real codemods surface a need for "full-line removal" semantics, we'll add `tsqr.FullLine(node)` as an additive API.
+
 ### Convenience helpers
 
 Composition enables small helpers. Examples the library provides:
@@ -87,6 +117,8 @@ func (c *Capture) Text(ctx ReplacementContext) string {
 ```
 
 This makes `Capture` the bridge between matching and replacing — the same object is passed to both `Pattern` (as a `Matcher`) and `Template` (as a `Replacement`).
+
+`Capture.Text(ctx)` returns the captured node's source text including leading trivia; `capture.SkipTrivia()` returns a sibling `Replacement` that emits `[getStart(), End())` only. See "Trivia and node spans" above.
 
 ### Import (dual role)
 

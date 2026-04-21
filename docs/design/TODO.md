@@ -58,5 +58,5 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] IDE integration approach — standalone LSP server built into the CLI, distributed as npm package wrapping platform-specific Go binaries, VS Code extension launches the binary
 
 ## Implementation gaps
-- [ ] tsgo trivia and node positions
+- [x] tsgo trivia and node positions — default span is `[Pos(), End())` (leading trivia included) for `Replace`/`InsertBefore`/`Capture.Text`; `InsertAfter` at `End()` (trailing trivia owned by next token). Opt-out via `tsqr.SkipTrivia(node)` (`NodeSpan` value accepted by Fix factories) and `capture.SkipTrivia()` (sibling `Replacement`), which use `[getStart(), End())`.
 - [ ] Dead import removal
