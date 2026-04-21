@@ -18,10 +18,10 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Replacing importable symbols & auto-import (Import as dual Matcher/Replacement, AddImport)
 - [x] Auto-removal of imported symbols that were completely replaced — scope-aware reference counting during walk, dead specifier removal after replacements
 - [x] Replacement diffing — automatic text-level diff to minimize TextEdits, reduces false conflicts
-- [ ] Import insertion formatting
-- [ ] Template output whitespace
-- [ ] EnsureImport name collisions — clashes with existing bindings or across rules adding different modules that export the same name
-- [ ] Insert/replace ordering — semantics of multiple InsertBefore/InsertAfter on the same node, and interaction between Insert* and Replace on the same node
+- [x] Import insertion formatting — `EnsureImport(module, export)` covers named imports in v1 (default/namespace deferred). Resolution reuses existing named/namespace imports (namespace returns `<ns>.<export>`, not a bare identifier), merges into an existing named clause, or appends a new `import { ... } from '...';` line after the last top-level import (or after leading directives/comments if none). Single-quote + semicolon + `{ x }` style; no sort/grouping/blank-line groups — users run a sorter if they want one.
+- [x] Template output whitespace — best-effort cleanup in `Template`: dedent the template string (strip leading/trailing blank lines, remove common indent of remaining lines; no-op on single-line templates) and `strings.TrimSpace` each spliced placeholder value. No continuation re-indentation; no guarantee of well-formatted output (users run a formatter). Trim is Template-scoped; `Capture.Text()` still returns the raw `[Pos(), End())` span.
+- [x] EnsureImport name collisions — default to export name; on collision, fall back to modulePrefix(module) + PascalCase(export); further collisions append numeric suffixes. UsedNames is a live per-file set of module-scope bindings plus a hardcoded list of common ECMAScript/browser/Node/worker globals.
+- [x] Insert/replace ordering — all ops lower to TextEdits; conflict iff character ranges overlap after decomposition. Zero-width edits at the same offset compose; ordering among them is unspecified until a real test needs it.
 
 ## Project structure
 - [x] Package layout — single module, fat root + runner separated, standard rules as separate module
@@ -32,18 +32,18 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Rules
 - [x] Rule API (basic shape, On() semantics, conflicting replacements)
-- [x] Typed vs untyped rules — RequiresTypes() marker, single Matcher interface, nil TypeChecker when untyped
-- [ ] Error handling — panics vs errors across the API
-- [ ] Suggested fixes — how fixes relate to diagnostics, multiple fix options per diagnostic
-- [ ] Fixed-point vs single-pass — whether a rule's output is re-processed by other rules in the same run
+- [x] Typed vs untyped rules — RequireTypes(Never/WhenAvailable/Always), checker always instantiated, ctx.TypeChecker() always returns something (full program checker on typed files, isolated single-file checker otherwise)
+- [x] Error handling — panic on construction-time programmer errors (Pattern/Template/Replace/Insert*). Runner.Run returns an error only for fatal setup conditions; per-file failures (parse errors, panics from rule callbacks or matcher Match) are recovered at the file boundary and surfaced as FileError entries on the FileResult.
+- [x] Suggested fixes — Fix is a composable value constructed from free-standing factories (Replace/InsertBefore/InsertAfter/Combine/And). Applied via ctx.Apply(fix) for pure codemods, or via ctx.Report(node, msg, fix, suggestions...) for diagnostic-linked canonical fix plus labeled suggestions.
+- [x] Fixed-point vs single-pass — single-pass by design (one AST walk per file, replacements applied once at the end, no re-scanning). Runner may later grow an opt-in option to iterate with a round cap if real codemods need it.
 
 ## Typed rules
-- [ ] Best-effort type checking and local reference resolution
+- [x] Best-effort type checking and local reference resolution — WhenAvailable mode runs on every file, falls back to a single-file isolated checker on untyped files; ctx.HasFullTypes() lets rules branch on which checker they got
 - [ ] Writing tests for typed rules
 - [ ] Make safety-web rules check the types of the receiver
 
 ## Runner
-- [ ] Running based on a tsconfig
+- [x] Running based on a tsconfig — explicit TsconfigPaths []string on RunOptions; one typed program per listed tsconfig; per-file routing via the tsconfig's include set; isolated checker fallback for uncovered files; notices emitted when Always rules skip (opt-out via SilentUntyped). Orthogonal to Corpus-driven file discovery.
 
 ## Import system
 - [ ] Supporting other types of imports (e.g. Closure JavaScript)
@@ -58,5 +58,5 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] IDE integration approach — standalone LSP server built into the CLI, distributed as npm package wrapping platform-specific Go binaries, VS Code extension launches the binary
 
 ## Implementation gaps
-- [ ] tsgo trivia and node positions
+- [x] tsgo trivia and node positions — default span is `[Pos(), End())` (leading trivia included) for `Replace`/`InsertBefore`/`Capture.Text`; `InsertAfter` at `End()` (trailing trivia owned by next token). Opt-out via `tsqr.SkipTrivia(node)` (`NodeSpan` value accepted by Fix factories) and `capture.SkipTrivia()` (sibling `Replacement`), which use `[getStart(), End())`.
 - [ ] Dead import removal

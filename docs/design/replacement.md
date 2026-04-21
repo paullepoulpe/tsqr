@@ -22,6 +22,73 @@ type ReplacementContext interface {
 
 Both `MatchContext` and `ReplacementContext` can be implemented by the same underlying struct, but the interfaces keep the concerns separate.
 
+## Fix
+
+A `Fix` is a composable value describing one or more edits to apply together. It is constructed from free-standing factories, mirroring how `Pattern` / `Template` are values rather than method calls:
+
+```go
+tsqr.Replace(node, r)      Fix   // replace node's source text with r's output
+tsqr.InsertBefore(node, r) Fix   // insert r before node
+tsqr.InsertAfter(node, r)  Fix   // insert r after node
+
+// Composition
+tsqr.Combine(fixes ...Fix) Fix
+func (Fix) And(other Fix)  Fix   // fluent form
+```
+
+Any node in the file is a valid target — not just `ctx.Node()`.
+
+Constructing a `Fix` does nothing by itself. The engine sees a `Fix` only when a rule submits it via one of:
+
+- `ctx.Apply(fix)` — pure codemod path, no diagnostic.
+- `ctx.Report(node, msg, fix)` — linter-style canonical fix, applied in `--fix` / apply mode. Pass `nil` as the `fix` argument for a diagnostic with no canonical fix.
+- `ctx.Report(node, msg, fix, tsqr.Suggestion{Label: "...", Fix: s1}, ...)` — labeled alternatives, surfaced as LSP code actions but not auto-applied.
+
+`Fix` is an interface type so `nil` is a legitimate "no fix" value. A single `Report` can carry a canonical `Fix` plus multiple `Suggestion` alternatives.
+
+### Node references
+
+`Replace` / `InsertBefore` / `InsertAfter` capture the given `*ast.Node` at construction time. These node pointers are only meaningful within the current callback — they refer to the current file's AST, which is released after the pass. Constructing a `Fix` in one callback and applying it in another callback (e.g., on a different file) is not supported.
+
+### Trivia and node spans
+
+tsgo follows TypeScript's convention and exposes two start positions:
+
+- `node.Pos()` — position just after the previous token, so leading whitespace and comments are included.
+- `getStart(node)` (tsgo's `scanner.GetTokenPosOfNode` or equivalent) — position of the node's first actual token, skipping leading trivia.
+
+`node.End()` is the position just after the node's last token. Trailing trivia — comments and whitespace after that token — belongs to the *next* token in tsgo's model and is not part of the node's span in either form.
+
+**Default: leading trivia is part of the node.** This matches how refactorings usually want to treat attached comments — deleting a JSDoc-attached declaration takes the JSDoc with it; replacing a declaration replaces its comment too.
+
+| Operation | Span / position |
+|---|---|
+| `Replace(node, r)` | `[node.Pos(), node.End())` |
+| `InsertBefore(node, r)` | at `node.Pos()` (before leading trivia) |
+| `InsertAfter(node, r)` | at `node.End()` — trailing trivia belongs to the next token, so there's no symmetric question |
+| `Capture.Text(ctx)` | `source[node.Pos():node.End()]` — splicing a captured node into a `Template` brings its attached leading comment along |
+
+**Opt-out: `tsqr.SkipTrivia`.** For rules that want the node's token span only (wrapping transforms, textual splicing without dragging comments along), use the `SkipTrivia` wrapper:
+
+```go
+tsqr.Replace(tsqr.SkipTrivia(node), r)       // replaces [getStart(node), node.End())
+tsqr.InsertBefore(tsqr.SkipTrivia(node), r)  // inserts at getStart(node)
+msg.SkipTrivia().Text(ctx)                    // [getStart(), End()) for a captured node
+```
+
+`tsqr.SkipTrivia(node *ast.Node) NodeSpan` returns a lightweight `{pos, end}` value. Fix factories accept either `*ast.Node` (mapping to `[Pos(), End())`) or `NodeSpan`. `*Capture` gets a symmetric `SkipTrivia() Replacement` method for the template side.
+
+**Not handled by this knob.** Trailing-trivia cleanup (e.g., eating the `\n` after a removed statement so no blank line remains) is the formatter's job, not the Fix factory's. If real codemods surface a need for "full-line removal" semantics, we'll add `tsqr.FullLine(node)` as an additive API.
+
+### Convenience helpers
+
+Composition enables small helpers. Examples the library provides:
+
+- `tsqr.Wrap(node, before, after)` — `Combine(InsertBefore(node, before), InsertAfter(node, after))`.
+- `tsqr.Remove(node)` — `Replace(node, tsqr.Empty)` where `Empty` is a Replacement that emits `""`.
+
+Rule authors can write their own.
+
 ## Built-in Replacements
 
 ### Capture (dual role)
@@ -51,6 +118,8 @@ func (c *Capture) Text(ctx ReplacementContext) string {
 
 This makes `Capture` the bridge between matching and replacing — the same object is passed to both `Pattern` (as a `Matcher`) and `Template` (as a `Replacement`).
 
+`Capture.Text(ctx)` returns the captured node's source text including leading trivia; `capture.SkipTrivia()` returns a sibling `Replacement` that emits `[getStart(), End())` only. See "Trivia and node spans" above.
+
 ### Import (dual role)
 
 `Import` also implements both `Matcher` and `Replacement` (see [import-matching.md](import-matching.md)).
@@ -63,7 +132,115 @@ func (imp *Import) Text(ctx ReplacementContext) string {
 }
 ```
 
-When adding a new import, the local name defaults to the export name (e.g., export `"log"` → `import { log } from "..."`).
+When adding a new import, the local name defaults to the export name (e.g., export `"log"` → `import { log } from "..."`). If that name is already taken, the engine mangles — see below.
+
+### EnsureImport resolution and insertion
+
+`EnsureImport(module, export)` covers named imports only in v1. Default and namespace imports are an additive extension — we'll ship them when a real rule needs to introduce one. The public surface for rule authors goes through `Module.Export(name)` → `Import` used as a `Replacement`; direct calls to `ctx.EnsureImport` from user code are rare.
+
+The returned `localName` is **not guaranteed to be a bare identifier** — it's whatever expression refers to the export in the current file. For named imports it's an identifier; when the module is already imported as a namespace the return is a property-access expression (see case 2 below). Callers splice it into expression context, which `Template` already does.
+
+#### Resolution order
+
+Given `EnsureImport(module, export)`, the engine resolves in this order:
+
+1. **Named import of `export` already exists** (possibly aliased) → return the existing local name. No mutation.
+
+   ```ts
+   import { log as l } from 'x';
+   // EnsureImport('x', 'log') → "l"
+   ```
+
+2. **Namespace import of `module` exists** → return `<nsLocalName>.<export>` as a property-access expression. No mutation; no duplicate import added.
+
+   ```ts
+   import * as ns from 'x';
+   // EnsureImport('x', 'log') → "ns.log"
+   ```
+
+3. **Named clause for `module` exists but doesn't include `export`** → merge into that clause. Append `, <newSpec>` before the closing `}`.
+
+   ```ts
+   import { foo } from 'x';
+   // EnsureImport('x', 'bar') → modifies to `import { foo, bar } from 'x';`, returns "bar"
+   ```
+
+   If the module has multiple import lines, merge into the first one that has a named clause.
+
+4. **Module imported only as default / side-effect / namespace (case 2 already handled)** → add a new named-import line. Do not mutate the existing line to combine (`import foo, { bar } from 'x'`-style) — simpler and still correct.
+
+5. **Module not imported at all** → add a new named-import line at the append position (see below).
+
+#### Append position
+
+When the engine adds a new import declaration:
+
+- If any top-level import declarations exist, append immediately after the last one.
+- If no imports exist, insert after any leading directive prologue (`"use strict"`, `"use client"`, etc.) and leading comment/copyright block, before the first real statement.
+
+No sorting, no grouping, no blank-line separation. Users with an opinionated import sorter (`eslint-plugin-import`, `@ianvs/prettier-plugin-sort-imports`) let that tool reorder after the rule pass.
+
+#### Emission style
+
+- Single quotes, semicolons, `{ x }` with spaces inside braces.
+- `import { <export> } from '<module>';` for the simple case.
+- `import { <export> as <localName> } from '<module>';` when collision mangling picks a non-default name.
+
+The formatter of the user's choice can normalize quotes, semicolons, and multi-line brace formatting.
+
+#### Non-goals (v1)
+
+- Default / namespace import insertion (`EnsureDefaultImport`, `EnsureNamespaceImport`) — additive, deferred until needed.
+- Alphabetical sorting, group-based ordering, blank-line-separated groups.
+- Type-only imports (`import type { ... }`). New imports are always value imports; an existing `import type` clause is never merged into. If both forms end up present, that's accepted — the formatter or a type-import separation tool can normalize later.
+- Mutating default-only / side-effect-only existing lines to combine with a new named clause.
+
+### EnsureImport collisions
+
+`EnsureImport(module, export)` is idempotent per `(module, export)` pair: subsequent calls with the same pair return the same local name, whether the import already existed in the file or was added by a prior call in the same run.
+
+When a new import is needed and the default local name (the export name) clashes with an existing binding, the engine picks an alternative:
+
+```
+name := export
+if name ∈ UsedNames:
+    name = modulePrefix(module) + PascalCase(export)
+if name ∈ UsedNames:
+    name = name + "_2", "_3", ... until free
+```
+
+- `modulePrefix` derives an identifier-safe camelCase prefix from the module path: strip `@scope/` if present, drop file extensions, take the last non-trivial segment (skip `index`), convert kebab/snake to camelCase. Examples: `old-logger` → `oldLogger`; `@company/old-logger/utils` → `utils`; `./utils/logger` → `logger`; `lodash-es` → `lodashEs`.
+- For default and namespace imports there is no export name; the starting local name is just `modulePrefix(module)`. Further collisions append numeric suffixes.
+- The engine returns the chosen local name from `EnsureImport`. Rules that compose via `Import` as a `Replacement` never see the name directly — `Template` splices it automatically.
+
+#### UsedNames
+
+`UsedNames` is a per-file set of identifiers the engine treats as already taken at module scope. It's built once during the initial parse (no extra walk) from:
+
+- Import specifiers in existing `ImportDeclaration`s (same data the import map already needs).
+- `VariableStatement` bindings (`const`/`let`/`var`), including destructuring and nested patterns.
+- `FunctionDeclaration`, `ClassDeclaration`.
+- `InterfaceDeclaration`, `TypeAliasDeclaration`, `EnumDeclaration`.
+- Re-exported names from `export` declarations.
+
+The set is **live**: each `EnsureImport` that allocates a new local name adds to it, so subsequent calls in the same run see the up-to-date state.
+
+Inner-scope bindings (parameters, local `let`/`const` inside a function) are intentionally not tracked. Imports live at module scope; shadowing them from an inner scope doesn't affect whether the import itself compiles or resolves.
+
+#### Hardcoded globals
+
+`UsedNames` is seeded with a curated list of common global identifiers so `EnsureImport` never proposes a local name that would shadow one. The list is conservative — a fixed universe that covers ECMAScript, browser, Node, and worker environments without trying to be exhaustive of every DOM type:
+
+- **ECMAScript constructors** — `Array`, `Object`, `Map`, `Set`, `WeakMap`, `WeakSet`, `Date`, `RegExp`, `Error`, `Promise`, `Proxy`, `Reflect`, `Symbol`, `BigInt`, `Number`, `String`, `Boolean`, `Function`.
+- **Typed arrays** — `Int8Array`, `Uint8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`, `Float32Array`, `Float64Array`, `BigInt64Array`, `BigUint64Array`.
+- **Error subtypes** — `TypeError`, `RangeError`, `SyntaxError`, `ReferenceError`, `URIError`, `EvalError`.
+- **ECMAScript values** — `Math`, `JSON`, `console`, `globalThis`, `undefined`, `NaN`, `Infinity`.
+- **ECMAScript functions** — `parseInt`, `parseFloat`, `isNaN`, `isFinite`, `encodeURI`, `encodeURIComponent`, `decodeURI`, `decodeURIComponent`.
+- **Browser / DOM** — `window`, `document`, `navigator`, `location`, `history`, `screen`, `fetch`, `alert`, `confirm`, `prompt`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `requestAnimationFrame`, `cancelAnimationFrame`, `localStorage`, `sessionStorage`, `indexedDB`, `URL`, `URLSearchParams`, `Headers`, `Request`, `Response`, `Event`, `CustomEvent`, `EventTarget`, `FormData`, `Blob`, `File`, `FileReader`, `XMLHttpRequest`, `WebSocket`, `AbortController`, `AbortSignal`.
+- **Node** — `process`, `Buffer`, `global`, `require`, `module`, `exports`, `__dirname`, `__filename`, `setImmediate`, `clearImmediate`.
+- **Workers / shared** — `self`, `postMessage`, `importScripts`.
+
+The list is hardcoded rather than environment-sniffed because a file's target environment isn't always knowable from inside the tool. Extending the list (or letting rules/runner extend it) is a future option if real collisions surface.
 
 ### Template
 
@@ -77,6 +254,28 @@ Placeholders (`%e`, `%s`) are bound to `Replacement`s positionally, same as `Pat
 
 During code generation, each placeholder is replaced with the `.Text(ctx)` of its bound `Replacement`.
 
+#### Output whitespace
+
+`Template` does best-effort cleanup of the output text so multi-line templates written as Go raw string literals stay readable and captured sub-expressions don't drag leading whitespace into the output:
+
+- **Dedent the template string.** Strip leading and trailing blank lines; remove the common leading indentation (tabs or spaces, treated as distinct) from the remaining lines. No-op when the template has no newlines. Rule authors can therefore write:
+
+  ```go
+  tsqr.Template(`
+      function wrap(x) {
+          return %e;
+      }
+  `, expr)
+  ```
+
+  and get `function wrap(x) {\n    return <expr>;\n}` rather than the raw literal with its leading newline and outer indentation.
+
+- **Trim each spliced placeholder value.** Each `Replacement`'s `Text(ctx)` output is passed through `strings.TrimSpace` before splicing — leading/trailing spaces, tabs, and newlines are removed. Internal whitespace is preserved. This prevents spurious spaces when a captured node's span includes leading whitespace trivia (e.g., a call argument on its own line whose `Pos()` starts right after the previous `(`).
+
+The trim happens inside `Template`, not inside `Capture.Text()` — `Capture.Text()` still returns the raw span `[Pos(), End())` so callers that want the original text (including attached whitespace/comments) get it. The cosmetic cleanup is scoped to template rendering.
+
+There is **no continuation re-indentation**: a multi-line spliced value keeps its internal indentation. And **no guarantee of well-formatted output** — tsqr is a text transformer, not a pretty-printer. Users who want pretty output should run a formatter (prettier / dprint) on modified files after the rule pass.
+
 ## Full Example
 
 ```go
@@ -89,8 +288,11 @@ func MigrateLogger(r *tsqr.Rule) {
     msg := &tsqr.Capture{}
 
     r.On(tsqr.Pattern("%e(%e)", oldLog, msg), func(ctx *tsqr.RuleContext) {
-        ctx.Report(ctx.Node(), "Use new-logger instead.")
-        ctx.Replace(ctx.Node(), tsqr.Template("%e(%e)", newLog, msg))
+        ctx.Report(
+            ctx.Node(),
+            "Use new-logger instead.",
+            tsqr.Replace(ctx.Node(), tsqr.Template("%e(%e)", newLog, msg)),
+        )
     })
 }
 ```
@@ -112,17 +314,24 @@ The engine automatically diffs the original source text of the replacement range
 
 ### How it works
 
-1. Rule callback calls `ctx.Replace(template)`.
-2. Engine generates the full replacement text via `template.Text(ctx)`.
+1. Rule callback submits a `Fix` via `ctx.Apply(fix)` or as the `fix` argument of `ctx.Report`.
+2. For each `Replace(node, r)` inside the `Fix`, the engine generates the full replacement text via `r.Text(ctx)`.
 3. Engine reads the original source text for the matched node's span.
 4. Engine diffs old vs new text, producing a list of minimal edits.
-5. Each edit is recorded as a `TextEdit` with absolute source positions.
+5. Each edit is recorded as a `TextEdit` with absolute source positions. `InsertBefore` / `InsertAfter` lower to zero-width `TextEdit`s directly (no diffing needed).
 
 When the old and new text are identical (no actual change), no `TextEdit` is emitted. When the entire text is different, a single `TextEdit` covering the full span is produced — same as without diffing.
 
 ### Conflict detection
 
-After diffing, conflicts are checked on the decomposed `TextEdit`s rather than the original replacement spans. Two replacements conflict only if their minimal edits overlap in the source text.
+After diffing, conflicts are checked on the decomposed `TextEdit`s rather than the original replacement spans. Two edits conflict only if their character ranges actually overlap in the source text.
+
+`InsertBefore`, `InsertAfter`, and `Replace` all lower to `TextEdit`s and use the same rule:
+- `InsertBefore(node, x)` → zero-width edit at `node.Pos()`
+- `InsertAfter(node, y)` → zero-width edit at `node.End()`
+- `Replace(node, r)` → edit on `[node.Pos(), node.End())` (possibly decomposed)
+
+Zero-width edits at the same offset do not overlap by this rule, so two inserts at the same point compose rather than conflict. Their order is not specified; if it ever matters in practice, tests will catch it and we'll pin down an ordering then.
 
 ## Output Modes
 

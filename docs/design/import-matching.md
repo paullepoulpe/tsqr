@@ -123,12 +123,9 @@ During the single AST walk, the engine piggybacks reference counting:
 
 ### Scope resolution internals
 
-The engine uses tsgo's binder internally for scope resolution. This is separate from the full type checker exposed to typed rules via `ctx.TypeChecker()`:
+The engine uses the tsgo checker for scope resolution — `checker.GetSymbolAtLocation(node)` answers "which declaration does this identifier refer to." A per-file checker is always instantiated, regardless of whether any rule called `RequireTypes`. When the file is in a typed program, the checker is the full program checker; otherwise it's a single-file isolated checker that still resolves scopes correctly but returns loose types.
 
-- **Internal binder**: Always instantiated by the engine. Used for import reference tracking. Not exposed to rule authors.
-- **Full type checker**: Only instantiated when any rule calls `RequiresTypes()`. Exposed to rule authors via `ctx.TypeChecker()`.
-
-This separation avoids confusion — rule authors don't accidentally use the limited binder — and keeps the engine's reference tracking private.
+The engine's scope queries don't need type inference — they only need symbol resolution — so the isolated checker suffices for import reference tracking and `EnsureImport` collision detection on untyped files. Rules requesting `WhenAvailable` or `Always` get the richer checker for type queries; rules without that requirement still benefit from the engine's scope-aware analyses because the checker is always present internally.
 
 ### Dead specifier removal
 

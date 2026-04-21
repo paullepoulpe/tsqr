@@ -24,13 +24,38 @@ The runner supports two modes of file input:
 func (runner *Runner) Run(opts RunOptions) error
 
 type RunOptions struct {
-    Files []string // Explicit file list — if empty, autosearch is used
+    Files          []string // Explicit file list — if empty, autosearch is used
+    TsconfigPaths  []string // tsconfig files used to set up typed programs
+    SilentUntyped  bool     // suppress the per-file notice when Always rules skip
 }
 ```
 
 In autosearch mode, the runner collects `PendingQuery`s from all `On()` registrations, groups them by concrete Go type, hands each group to its provider, and unions the returned file sets. There is no "scan all files" fallback — all matchers registered via `On()` must produce a bounded query. Over-approximation is allowed and expected; the file set is sound (every file where a rule could match is included), not minimal.
 
 Results are streamed to the `ResultCollector` as each file is processed — the runner does not buffer all results in memory or write to disk.
+
+## Typed Programs
+
+When any rule requires types (see [rule.md](rule.md) — `RequireTypes` with `WhenAvailable` or `Always`), the runner sets up **typed programs** from `TsconfigPaths`.
+
+### Discovery and scoping
+
+- **Explicit only.** `TsconfigPaths` is a list of paths. The runner does not walk the filesystem looking for `tsconfig.json` and does not infer paths from the file set. Users who want types supply paths directly.
+- **One program per listed tsconfig.** The runner loads each path into an independent typed program via tsgo.
+- **Orthogonal to file discovery.** `Files` / autosearch determines *which files to process*. `TsconfigPaths` determines *how to type them*. The two sets are independent; a file processed by the runner does not need to be in any tsconfig's include set, and a file in a tsconfig that isn't surfaced by Corpus or `Files` is not processed.
+
+### Per-file routing
+
+For each processed file, the runner finds the first program whose tsconfig covers the file (via that tsconfig's `include` / `files` / `exclude` semantics, as interpreted by tsgo).
+
+- **Covered** → the file's checker is the full program checker. `ctx.HasFullTypes()` is true.
+- **Not covered by any program** → the file's checker is a single-file isolated checker. `ctx.HasFullTypes()` is false. Rules requiring `Always` are skipped on this file.
+
+### Notices for skipped `Always` rules
+
+When an `Always` rule is skipped on a file because no tsconfig covers it, the runner emits a notice through the `ResultCollector`, one per `(file, rule)` pair. This surfaces typed-coverage gaps without failing the run. `RunOptions.SilentUntyped` suppresses these notices for workflows that don't care.
+
+The notice shape is analogous to a `Diagnostic` but tagged as a notice — runners / CLIs present them differently from real diagnostics.
 
 ## ResultCollector
 
@@ -44,6 +69,7 @@ type FileResult struct {
     Diagnostics  []Diagnostic
     Replacements []TextEdit
     AddedImports []AddedImport
+    Errors       []FileError  // per-file failures — parse errors, recovered rule panics, etc.
 }
 
 type Diagnostic struct {
@@ -52,11 +78,60 @@ type Diagnostic struct {
     Message string
     Rule    string
 }
+
+type FileError struct {
+    File    string
+    Rule    string // empty for non-rule-attributable errors (parse, type setup)
+    Message string
+    Err     error  // wrapped underlying error, if any
+}
 ```
 
 The collector receives raw diagnostics and replacements per file. It's up to the caller to decide what to do with them (apply replacements, print diagnostics, aggregate, etc.).
 
 Since files are processed in parallel, `OnFileResult` may be called concurrently from multiple goroutines — the collector implementation must be safe for concurrent use.
+
+## Error Handling
+
+tsqr draws a hard line between **construction-time programmer errors** and **runtime failures**.
+
+### Construction — panic
+
+Factories called at rule-definition time panic on invalid input. These are programmer errors caught by the first test run, not conditions a caller can reasonably recover from:
+
+- `tsqr.Pattern("...")` — malformed pattern string, placeholder / matcher count mismatch.
+- `tsqr.Template("...")` — same shape as `Pattern`.
+- `tsqr.Replace(node, r)` / `InsertBefore` / `InsertAfter` — nil node.
+
+This follows the `regexp.MustCompile` convention. If dynamic patterns ever surface a real need for an error-returning variant (e.g., `ParsePattern(string) (TopLevelMatcher, error)`), that's an additive change we can make then.
+
+### Runtime — errors and the collector
+
+`Runner.Run(opts)` returns a single `error`. It is reserved for **fatal / unrecoverable** setup conditions:
+
+- Malformed `RunOptions` (conflicting fields, missing required data).
+- tsconfig load failures when a typed program was requested.
+- Missing provider for a required `PendingQuery` type.
+- Total inability to start (permission, invalid working directory).
+
+Everything else — file parse errors, checker failures on a single file, panics from rule callbacks or matcher `Match` methods — is **per-file recoverable**. The runner catches it at the per-file boundary, records a `FileError` on that file's `FileResult`, and continues. Parallel file processing is unaffected.
+
+### Rule callbacks
+
+`func(ctx *RuleContext)` has no `error` return. A panic from a callback — or from a matcher's `Match` during dispatch — is caught at the per-file boundary:
+
+1. A `FileError` is appended to the file's result, with `Rule` set to the offending rule when attributable.
+2. Other rules continue running on the same file.
+3. The per-file `FileResult` (possibly carrying diagnostics and edits from surviving rules, plus the error entry) is delivered to the collector.
+
+This prevents one buggy rule from halting an entire run while still making failures visible.
+
+### What consumers do
+
+Most consumers should:
+
+- Fail the overall run if `Run` returns a non-nil error (something is structurally broken).
+- Decide based on policy whether `FileError` entries anywhere in the stream should cause a non-zero CLI exit (typical: yes for lint mode, no for best-effort codemods).
 
 ## Execution Flow
 
@@ -157,6 +232,18 @@ If two handlers produced replacements for the same node, report an error.
 #### g. Emit results
 
 Call `Collector.OnFileResult()` with the file's diagnostics and replacements.
+
+### Single-pass execution
+
+A run consists of **one** AST walk per file. Replacements produced by rules are collected during the walk and applied to the file text once at the end; they are **not** re-scanned by other rules in the same run.
+
+Consequences:
+
+- A rule cannot depend on another rule's output materializing first. Rules that need cleanup after a transformation (e.g., collapsing a new empty block) must express that in their own `Replacement`, not rely on a second rule.
+- Conflict detection runs once, on the flat set of `TextEdit`s produced in the pass. The state space stays bounded.
+- Termination is trivial. No possibility of rule pairs ping-ponging in a loop.
+
+This is a deliberate simplicity choice; if iterative codemods turn out to be common, the runner may later grow an option to re-run until a fixed point (with a safety cap on rounds). Until then, users who need multi-pass behaviour run the tool more than once.
 
 ## Rule Lifecycle
 
