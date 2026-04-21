@@ -134,6 +134,67 @@ func (imp *Import) Text(ctx ReplacementContext) string {
 
 When adding a new import, the local name defaults to the export name (e.g., export `"log"` → `import { log } from "..."`). If that name is already taken, the engine mangles — see below.
 
+### EnsureImport resolution and insertion
+
+`EnsureImport(module, export)` covers named imports only in v1. Default and namespace imports are an additive extension — we'll ship them when a real rule needs to introduce one. The public surface for rule authors goes through `Module.Export(name)` → `Import` used as a `Replacement`; direct calls to `ctx.EnsureImport` from user code are rare.
+
+The returned `localName` is **not guaranteed to be a bare identifier** — it's whatever expression refers to the export in the current file. For named imports it's an identifier; when the module is already imported as a namespace the return is a property-access expression (see case 2 below). Callers splice it into expression context, which `Template` already does.
+
+#### Resolution order
+
+Given `EnsureImport(module, export)`, the engine resolves in this order:
+
+1. **Named import of `export` already exists** (possibly aliased) → return the existing local name. No mutation.
+
+   ```ts
+   import { log as l } from 'x';
+   // EnsureImport('x', 'log') → "l"
+   ```
+
+2. **Namespace import of `module` exists** → return `<nsLocalName>.<export>` as a property-access expression. No mutation; no duplicate import added.
+
+   ```ts
+   import * as ns from 'x';
+   // EnsureImport('x', 'log') → "ns.log"
+   ```
+
+3. **Named clause for `module` exists but doesn't include `export`** → merge into that clause. Append `, <newSpec>` before the closing `}`.
+
+   ```ts
+   import { foo } from 'x';
+   // EnsureImport('x', 'bar') → modifies to `import { foo, bar } from 'x';`, returns "bar"
+   ```
+
+   If the module has multiple import lines, merge into the first one that has a named clause.
+
+4. **Module imported only as default / side-effect / namespace (case 2 already handled)** → add a new named-import line. Do not mutate the existing line to combine (`import foo, { bar } from 'x'`-style) — simpler and still correct.
+
+5. **Module not imported at all** → add a new named-import line at the append position (see below).
+
+#### Append position
+
+When the engine adds a new import declaration:
+
+- If any top-level import declarations exist, append immediately after the last one.
+- If no imports exist, insert after any leading directive prologue (`"use strict"`, `"use client"`, etc.) and leading comment/copyright block, before the first real statement.
+
+No sorting, no grouping, no blank-line separation. Users with an opinionated import sorter (`eslint-plugin-import`, `@ianvs/prettier-plugin-sort-imports`) let that tool reorder after the rule pass.
+
+#### Emission style
+
+- Single quotes, semicolons, `{ x }` with spaces inside braces.
+- `import { <export> } from '<module>';` for the simple case.
+- `import { <export> as <localName> } from '<module>';` when collision mangling picks a non-default name.
+
+The formatter of the user's choice can normalize quotes, semicolons, and multi-line brace formatting.
+
+#### Non-goals (v1)
+
+- Default / namespace import insertion (`EnsureDefaultImport`, `EnsureNamespaceImport`) — additive, deferred until needed.
+- Alphabetical sorting, group-based ordering, blank-line-separated groups.
+- Type-only imports (`import type { ... }`). New imports are always value imports; an existing `import type` clause is never merged into. If both forms end up present, that's accepted — the formatter or a type-import separation tool can normalize later.
+- Mutating default-only / side-effect-only existing lines to combine with a new named clause.
+
 ### EnsureImport collisions
 
 `EnsureImport(module, export)` is idempotent per `(module, export)` pair: subsequent calls with the same pair return the same local name, whether the import already existed in the file or was added by a prior call in the same run.
