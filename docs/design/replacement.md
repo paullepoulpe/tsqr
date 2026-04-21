@@ -193,6 +193,28 @@ Placeholders (`%e`, `%s`) are bound to `Replacement`s positionally, same as `Pat
 
 During code generation, each placeholder is replaced with the `.Text(ctx)` of its bound `Replacement`.
 
+#### Output whitespace
+
+`Template` does best-effort cleanup of the output text so multi-line templates written as Go raw string literals stay readable and captured sub-expressions don't drag leading whitespace into the output:
+
+- **Dedent the template string.** Strip leading and trailing blank lines; remove the common leading indentation (tabs or spaces, treated as distinct) from the remaining lines. No-op when the template has no newlines. Rule authors can therefore write:
+
+  ```go
+  tsqr.Template(`
+      function wrap(x) {
+          return %e;
+      }
+  `, expr)
+  ```
+
+  and get `function wrap(x) {\n    return <expr>;\n}` rather than the raw literal with its leading newline and outer indentation.
+
+- **Trim each spliced placeholder value.** Each `Replacement`'s `Text(ctx)` output is passed through `strings.TrimSpace` before splicing — leading/trailing spaces, tabs, and newlines are removed. Internal whitespace is preserved. This prevents spurious spaces when a captured node's span includes leading whitespace trivia (e.g., a call argument on its own line whose `Pos()` starts right after the previous `(`).
+
+The trim happens inside `Template`, not inside `Capture.Text()` — `Capture.Text()` still returns the raw span `[Pos(), End())` so callers that want the original text (including attached whitespace/comments) get it. The cosmetic cleanup is scoped to template rendering.
+
+There is **no continuation re-indentation**: a multi-line spliced value keeps its internal indentation. And **no guarantee of well-formatted output** — tsqr is a text transformer, not a pretty-printer. Users who want pretty output should run a formatter (prettier / dprint) on modified files after the rule pass.
+
 ## Full Example
 
 ```go
