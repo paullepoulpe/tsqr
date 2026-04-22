@@ -153,10 +153,19 @@ When all three hold, the specifier is removed. If every specifier in a declarati
 
 For namespace imports, the specifier is the entire `* as foo` binding. The reference-tracking unit is any use of the identifier `foo` (property access, passed as value, assigned, etc.), not individual property accesses. Removal follows the same three conditions applied to the namespace binding as a whole.
 
+**Type-only imports** (`import type { Foo } from 'x'` declarations and individual `type` specifiers inside a mixed clause) are treated uniformly with value imports. The liveness classification and removal rule apply identically; the only distinction is in how references are reached by the AST walk (type-position identifiers: annotations, `extends` / `implements` clauses, generic arguments, `typeof` queries, `as` casts). The walk visits those positions, and the binder resolves their identifiers to import declarations the same way it resolves value-position references.
+
+#### When removal runs
+
+Dead-import removal is a post-processing step over the `TextEdit`s produced by submitted `Fix`es. It runs **only when fixes are being applied** — i.e., in apply / `--fix` mode, or anywhere `ctx.Apply` output is materialized into the file. In pure lint mode, where diagnostics are reported but canonical fixes are not applied, dead-import removal does not run: no fixes are materialized, so there are no `Replace` spans to classify references against.
+
+This also means dead-import edits ride alongside the fixes that created them and are subject to the same conflict detection (see [replacement.md](replacement.md) — "Conflict detection"). A dead-import removal edit overlapping a rule-authored edit is reported as a conflict, not silently dropped.
+
 #### Why this shape
 
 - Anchoring liveness to re-emitted fragments rather than to the character-diffing output makes correctness a property of the rule author's stated intent (what did they capture and splice?) rather than the diff algorithm's choices.
 - Scoping to "last reference killed in this run" keeps tsqr's edits minimal and predictable — a rule that touches one file doesn't silently rewrite unrelated import lines whose references happened to be dead already.
+- Gating on fix application keeps lint-only runs free of phantom edits; dead-removal is an artifact of rewriting, not of inspection.
 
 ## Implementation Notes
 

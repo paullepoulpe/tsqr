@@ -58,5 +58,5 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] IDE integration approach — standalone LSP server built into the CLI, distributed as npm package wrapping platform-specific Go binaries, VS Code extension launches the binary
 
 ## Implementation gaps
-- [x] tsgo trivia and node positions — default span is `[Pos(), End())` (leading trivia included) for `Replace`/`InsertBefore`/`Capture.Text`; `InsertAfter` at `End()` (trailing trivia owned by next token). Opt-out via `tsqr.SkipTrivia(node)` (`NodeSpan` value accepted by Fix factories) and `capture.SkipTrivia()` (sibling `Replacement`), which use `[getStart(), End())`.
-- [ ] Dead import removal
+- [x] tsgo trivia and node positions — default span is `[Pos(), End())` (leading trivia included) for `Replace`/`InsertBefore`/`Capture.Text`; `InsertAfter` at `End()` (trailing trivia owned by next token). Opt-out via `tsqr.SkipTrivia(node)` (`SkipTriviaNode` wrapper accepted by Fix factories and `FragmentWriter.WriteNode`) and `capture.SkipTrivia()` (sibling `Replacement`), which use `[getStart(), End())`.
+- [x] Dead import removal — intent-based liveness via `Reify`-produced fragments: references inside re-emitted node fragments are live, references inside a `Replace` target but not re-emitted are covered. An import specifier is removed only when it had at least one reference before the run, every reference is covered, and it was not re-ensured via `EnsureImport`. Type-only imports treated uniformly. Runs only when fixes are being applied.
