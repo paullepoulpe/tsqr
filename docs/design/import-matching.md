@@ -129,15 +129,34 @@ The engine's scope queries don't need type inference — they only need symbol r
 
 ### Dead specifier removal
 
-After the walk, the engine determines which import specifiers are dead:
+After the walk, the engine determines which import specifiers are dead. The model is **intent-based**, driven by the fragment sequence produced by each submitted `Fix` (see [replacement.md](replacement.md) — `Reify` / `FragmentWriter`).
 
-1. For each imported symbol, check if **every** reference node falls within a replacement span.
-2. Also check if the symbol was re-ensured via `EnsureImport` (in which case it's still alive regardless).
-3. If all references are covered by replacements and the symbol was not re-ensured → the specifier is dead.
+#### Liveness classification
 
-Dead specifiers are removed from the import declaration. If all specifiers in a declaration are dead, the entire declaration is removed — **unless** the import has no specifiers (side-effect import like `import "polyfill"`), which is always preserved.
+For each reference to an imported symbol, the engine classifies it into one of three states:
 
-For namespace imports, the specifier is the entire `* as foo` binding. It is removed only if the namespace identifier has zero surviving references of any kind — not just property accesses matched by rules, but any use of the identifier (passed as value, assigned, etc.).
+- **Re-emitted (live).** The reference node lies inside a subtree re-emitted by some `Fix`'s fragments — i.e., inside the span of a node fragment written via `FragmentWriter.WriteNode` by any `Reify` call in the run (including nested ones through `Template`). A `Capture` used as a `Replacement`, or any custom `Replacement` that forwards to one, falls in this bucket. The bytes genuinely appear in the post-replacement output, so the import is still needed.
+- **Covered (dead-candidate).** The reference node lies inside the span of a `Replace` target but is *not* inside any re-emitted fragment. The rule's replacement overwrites these bytes with authored text that does not re-emit the reference.
+- **Untouched (live).** The reference node lies outside every `Replace` target span.
+
+Parallel to reference classification, the engine tracks whether each import was **re-ensured** in this run — i.e., some `Reify` call invoked `ctx.EnsureImport` for that `(module, export)` pair. A re-ensured import is always live regardless of its original references' classifications, because new output depends on the binding.
+
+#### Removal rule
+
+An import specifier is eligible for removal only when **all** of the following hold:
+
+1. The specifier had **at least one reference** in the file before this run. Imports that were already unused prior to any rule firing are left alone — tsqr does not double as an unused-imports linter. Users who want that should run a dedicated tool.
+2. **Every** reference to the specifier is classified as **covered** — none are re-emitted, none are untouched.
+3. The specifier was **not re-ensured** via `EnsureImport` in this run.
+
+When all three hold, the specifier is removed. If every specifier in a declaration is removed, the entire declaration is removed — **unless** the import has no specifiers (side-effect import like `import "polyfill"`), which is always preserved.
+
+For namespace imports, the specifier is the entire `* as foo` binding. The reference-tracking unit is any use of the identifier `foo` (property access, passed as value, assigned, etc.), not individual property accesses. Removal follows the same three conditions applied to the namespace binding as a whole.
+
+#### Why this shape
+
+- Anchoring liveness to re-emitted fragments rather than to the character-diffing output makes correctness a property of the rule author's stated intent (what did they capture and splice?) rather than the diff algorithm's choices.
+- Scoping to "last reference killed in this run" keeps tsqr's edits minimal and predictable — a rule that touches one file doesn't silently rewrite unrelated import lines whose references happened to be dead already.
 
 ## Implementation Notes
 

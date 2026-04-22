@@ -60,10 +60,10 @@ Two interfaces extend matching for performance and file discovery:
 
 ### Replacement
 
-- **`Replacement`** — Core interface: `Text(ctx ReplacementContext) string`. Generates replacement code. ([replacement.md](replacement.md))
+- **`Replacement`** — Core interface: `Reify(ctx ReplacementContext, w FragmentWriter)`. Emits a sequence of literal-text and node-reference fragments that the engine turns into minimal edits. ([replacement.md](replacement.md))
 - **`Template`** — Composes `Replacement`s using a TS/JS template with placeholders, mirroring `Pattern`.
 - **`Capture`** and **`Import`** are dual-role — they implement both `Matcher` and `Replacement`.
-- **Replacement diffing** — The engine automatically diffs replacements against original text to produce minimal edits, reducing false conflicts.
+- **Replacement diffing** — The engine exploits fragment structure to anchor re-emitted node subtrees, producing minimal `TextEdit`s and avoiding false conflicts.
 
 ### Rules
 
