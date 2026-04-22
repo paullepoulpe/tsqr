@@ -2,23 +2,40 @@
 
 ## Problem
 
-In real linting/refactoring, you need to match a specific *imported symbol* — not just any variable with a particular name. The same symbol can appear under different local names depending on how it was imported:
+In real linting/refactoring, you need to match a specific *imported symbol* — not just any variable with a particular name. The same symbol can appear under different local names depending on how it was imported, and on which module system a file uses:
 
 ```ts
+// ESM / TypeScript
 import { log } from "old-logger";           // direct
 import { log as oldLog } from "old-logger"; // aliased
-import oldLogger from "old-logger";          // default import
+import oldLogger from "old-logger";          // default
 import * as logger from "old-logger";        // namespace → logger.log()
 ```
+
+```js
+// Closure JavaScript — module style
+goog.module('my.feature');
+const {log} = goog.require('my.old.logger');
+
+// Closure JavaScript — legacy
+goog.provide('my.feature');
+goog.require('my.old.logger');
+my.old.logger.log('hello');  // fully-qualified reference
+```
+
+tsqr is designed so the same rule can match across all of these. The rule author writes one `Module` value listing the module's identifier in each system it exists in, and the engine detects the system per file and dispatches accordingly. See "Multi-system support" below.
 
 ## API
 
 ### Module
 
-A `Module` represents an importable package. Individual exports are derived from it:
+A `Module` represents an importable symbol source. It is a **fact sheet** — it lists the identifiers the module is known by in each module system tsqr supports. Individual exports are derived from it:
 
 ```go
-oldLogger := &tsqr.Module{Path: "old-logger"}
+oldLogger := &tsqr.Module{
+    ESM:     "old-logger",      // path used in ESM/TS import declarations
+    Closure: "my.old.logger",   // namespace used with goog.require
+}
 
 log  := oldLogger.Export("log")
 warn := oldLogger.Export("warn")
@@ -26,6 +43,10 @@ def  := oldLogger.Default()
 ```
 
 Each `.Export()` / `.Default()` returns an `*Import`, which is a `Matcher`.
+
+Per-system fields are independently optional. A module that exists only in ESM leaves `Closure` empty, and vice versa; an `Import` against such a module produces no matches in files of the other system (the engine detects the file's system and consults only the relevant field).
+
+Export names are assumed uniform across systems — `Export("log")` matches the `log` export whether the file imports it via ESM or Closure. If a module genuinely exposes the same conceptual symbol under different export names in different systems, the rule author models it as two separate `Module` values.
 
 ### Import
 
@@ -42,48 +63,117 @@ type Import struct {
 
 ### Import map
 
-Before running matchers on a file, the engine scans the file's top-level import declarations and builds an import map. Each entry stores the actual AST node from the import declaration, not just the string name:
+Before running matchers on a file, the engine scans the file's imports and builds an import map. Each entry captures enough information for generic matching and removal, regardless of which module system the file uses:
 
 ```go
+type LocalKind int
+const (
+    BoundImport     LocalKind = iota // reference is the LocalNode identifier itself
+    NamespaceImport                  // reference is a PropertyAccess whose LHS is LocalNode
+    QualifiedImport                  // reference is a deep PropertyAccess whose prefix matches LocalPath
+)
+
 type ImportEntry struct {
-    ModulePath string
-    ExportName string
-    LocalName  string
-    LocalNode  *ast.Node  // the identifier node in the import declaration
+    ModulePath string    // system-specific module identifier (ESM path or Closure namespace)
+    ExportName string    // export name, or "default"
+    LocalKind  LocalKind
+    LocalNode  *ast.Node // binding identifier (Bound/Namespace) or chain head (Qualified)
+    LocalPath  []string  // Qualified only: the fully-qualified prefix, e.g. ["my","old","logger"]
+    DeclSpan   NodeSpan  // the specifier/declaration span, used for removal
 }
 ```
 
+Example entries for the same module under different import styles:
+
 ```
-local name "log"    → {module: "old-logger", export: "log",       kind: named,     localNode: <node>}
-local name "oldLog" → {module: "old-logger", export: "log",       kind: named,     localNode: <node>}  // aliased
-local name "logger" → {module: "old-logger", export: namespace,   kind: namespace, localNode: <node>}  // namespace
+ESM:     import { log } from 'old-logger';
+→ {ModulePath: "old-logger", ExportName: "log", LocalKind: Bound, LocalNode: <log>}
+
+ESM:     import { log as oldLog } from 'old-logger';
+→ {ModulePath: "old-logger", ExportName: "log", LocalKind: Bound, LocalNode: <oldLog>}
+
+ESM:     import * as logger from 'old-logger';
+→ {ModulePath: "old-logger", ExportName: "*", LocalKind: Namespace, LocalNode: <logger>}
+
+Closure module: const {log} = goog.require('my.old.logger');
+→ {ModulePath: "my.old.logger", ExportName: "log", LocalKind: Bound, LocalNode: <log>}
+
+Closure legacy: goog.require('my.old.logger'); ... my.old.logger.log(msg);
+→ {ModulePath: "my.old.logger", ExportName: "*", LocalKind: Qualified,
+   LocalNode: <my>, LocalPath: ["my","old","logger"]}
 ```
 
-Storing the declaration node enables scope-aware reference tracking (see below).
-
-### Namespace imports
-
-Namespace imports (`import * as foo from '...'`) are modeled as a single entry with `kind: namespace`. They differ from named imports in two ways:
-
-- **Matching**: References appear as property accesses (`foo.bar`) rather than bare identifiers. `Import.Match` checks if the left-hand side of a property access resolves to the namespace identifier and the right-hand side matches the export name.
-
-- **Reference tracking**: References to the namespace identifier `foo` are tracked as a whole — any use of `foo` counts (property access, passed as argument, assigned to variable, etc.). The import is dead only if `foo` has zero surviving references. This is conservative: we don't try to track which individual exports are used through the namespace, just whether the namespace binding is still referenced anywhere.
+Storing the declaration node (and, for Qualified imports, the path prefix) enables scope-aware reference tracking across all supported systems without per-system matcher code.
 
 ### Import.Match(ctx, node)
 
-The `MatchContext` (see [matcher.md](matcher.md)) provides the import map. `Import.Match` uses it to resolve nodes:
+The `MatchContext` (see [matcher.md](matcher.md)) provides the import map, which already resolves to the system-appropriate `ModulePath` for this file. `Import.Match` dispatches on `LocalKind`:
 
-- **Identifier node**: look up the identifier's name in `ctx.Imports`. Match if it resolves to the right module + export.
-- **Property access node** (`a.b`): check if `a` is a namespace import from the right module in `ctx.Imports`, and `b` matches the export name.
+- **Bound**: `node` is an Identifier whose scope-resolved symbol matches `entry.LocalNode`.
+- **Namespace**: `node` is a `PropertyAccess(a, b)` where `a` scope-resolves to `entry.LocalNode` and `b.Text() == imp.Export`.
+- **Qualified**: `node` is a `PropertyAccess` whose property-chain prefix equals `entry.LocalPath` (with the chain's head scope-resolving to `entry.LocalNode`) and whose trailing property equals `imp.Export`.
 
-This handles all import styles automatically — the user writes one `Import` matcher and it matches regardless of how the symbol was imported.
+This handles every supported import style automatically — the rule author writes one `Import` matcher and it matches regardless of system or style.
+
+### Namespace imports
+
+Namespace imports (`import * as foo from '...'`, `const foo = goog.require('...')` at module level with no destructuring) are modeled as a single `NamespaceImport` entry. They differ from bound imports in two ways:
+
+- **Matching**: References appear as property accesses (`foo.bar`), not bare identifiers, as captured by the `NamespaceImport` dispatch above.
+- **Reference tracking**: References to the namespace binding `foo` are tracked as a whole — any use of `foo` counts (property access, passed as argument, assigned to variable, etc.). The import is dead only if `foo` has zero surviving references. This is conservative: we don't try to track which individual exports are used through the namespace, just whether the namespace binding is still referenced anywhere.
+
+## Multi-system support
+
+tsqr's engine supports multiple module systems in the same run, with automatic per-file detection. The rule-author API is uniform — `Pattern`, `Template`, `Capture`, `Import`, and `EnsureImport` never mention a module system.
+
+### The ModuleSystem interface (internal, v1)
+
+Per-system logic factors into a small interface used internally by the engine:
+
+```go
+type ModuleSystem interface {
+    // Does this source file use this system? Called once per file.
+    Detect(sourceFile *ast.SourceFile) bool
+
+    // Walk the file's imports and produce entries.
+    BuildImportMap(sourceFile *ast.SourceFile) []ImportEntry
+
+    // Add or reuse an import. Returns the local reference text to splice,
+    // plus any TextEdits needed to add the import.
+    EnsureImport(ctx EmitContext, modulePath, export string) (localRef string, edits []TextEdit)
+
+    // Produce TextEdits to remove a dead specifier or declaration.
+    RemoveSpecifier(entry *ImportEntry) []TextEdit
+}
+```
+
+Two built-in implementations ship in tsqr core:
+
+- **`esmSystem`** — handles `.ts`, `.tsx`, and ESM `.js`. Detects via file extension plus the absence of top-level Closure markers. Scans `ImportDeclaration` nodes. Emits `import { x } from 'path';` per the rules in [replacement.md](replacement.md).
+- **`closureSystem`** — handles Closure JavaScript. Detects via top-level `goog.module(...)` / `goog.provide(...)` / `goog.require(...)` calls. Scans `goog.require` / `goog.requireType` calls and the `goog.module`/`goog.provide` header. Emits `const x = goog.require('ns');` for module-style files and `goog.require('ns');` for legacy files.
+
+Per file, the engine asks each registered system's `Detect` in order; the first match wins, and all subsequent import map / emission / removal logic for that file delegates to the chosen system.
+
+### Module-field selection
+
+An `Import` matching against a file uses `Module.ESM` when the file was detected as ESM, `Module.Closure` when it was detected as Closure. If the relevant field is empty, the matcher produces no matches in that file.
+
+### EnsureImport
+
+`ctx.EnsureImport(modulePath, export)` stays as a single entry point on `ReplacementContext`. Internally it routes to the active system's `EnsureImport`. `Import.Reify` passes `imp.Module.pathFor(system)` and `imp.Export`, so rule code is the same across systems.
+
+### Status
+
+`ModuleSystem` is **internal in v1** — tsqr ships with ESM and Closure built in, and the interface is not part of the public API. This keeps the extensibility story honest: we aren't promising "bring your own module system" until real demand shows up. Promoting the interface later is purely additive.
+
+The interface deliberately does *not* parameterize on reference kinds — the three `LocalKind` variants above (Bound / Namespace / Qualified) cover every real system we're aware of. A system with wildly different reference forms would require adding a new `LocalKind`, i.e., engine work rather than a drop-in plug-in.
 
 ## Usage with Pattern
 
 `Import` is a `Matcher`, so it can be used as a placeholder binding inside `Pattern`:
 
 ```go
-oldLogger := &tsqr.Module{Path: "old-logger"}
+oldLogger := &tsqr.Module{ESM: "old-logger", Closure: "my.old.logger"}
 log := oldLogger.Export("log")
 msg := &tsqr.Capture{}
 
@@ -93,9 +183,11 @@ r.On(tsqr.Pattern("%e(%e)", log, msg), func(ctx *tsqr.RuleContext) {
 ```
 
 This matches any of:
-- `log(msg)` (direct import)
-- `oldLog(msg)` (aliased import)
-- `logger.log(msg)` (namespace import)
+
+- `log(msg)` (ESM direct / Closure module-style destructured import)
+- `oldLog(msg)` (ESM aliased import)
+- `logger.log(msg)` (ESM namespace import, or Closure module-style with single binding)
+- `my.old.logger.log(msg)` (Closure legacy fully-qualified reference)
 
 ## Import Reference Tracking
 

@@ -21,8 +21,8 @@ func MigrateLogger(r tsqr.Rule) {
     r.SetName("migrate-logger")
     r.SetDescription("Replace oldLogger with newLogger")
 
-    oldLoggerMod := &tsqr.Module{Path: "old-logger"}
-    newLoggerMod := &tsqr.Module{Path: "new-logger"}
+    oldLoggerMod := &tsqr.Module{ESM: "old-logger", Closure: "my.old.logger"}
+    newLoggerMod := &tsqr.Module{ESM: "new-logger", Closure: "my.new.logger"}
 
     oldLog := oldLoggerMod.Export("log")
     newLog := newLoggerMod.Export("log")

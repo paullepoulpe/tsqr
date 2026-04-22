@@ -46,7 +46,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [x] Running based on a tsconfig — explicit TsconfigPaths []string on RunOptions; one typed program per listed tsconfig; per-file routing via the tsconfig's include set; isolated checker fallback for uncovered files; notices emitted when Always rules skip (opt-out via SilentUntyped). Orthogonal to Corpus-driven file discovery.
 
 ## Import system
-- [ ] Supporting other types of imports (e.g. Closure JavaScript)
+- [x] Supporting other types of imports (e.g. Closure JavaScript) — `Module` is a per-system fact sheet (`ESM`, `Closure` fields); `Export(name)` assumes uniform export names. Engine factors per-system logic behind an internal `ModuleSystem` interface with `Detect` / `BuildImportMap` / `EnsureImport` / `RemoveSpecifier`; ships ESM and Closure built-ins. Matching/liveness/diff stay generic via `LocalKind` (Bound / Namespace / Qualified) on `ImportEntry`. `ModuleSystem` stays internal in v1.
 
 ## Performance
 - [x] Double keyed matchers — optional NamedIdentifier / NamedPropertyAccess capability interfaces for narrow name-keyed dispatch on Identifier and PropertyAccessExpression; Pattern wraps a base type into thin outer types that implement the capability only when the root has a literal name

@@ -26,11 +26,11 @@ type NodeSpan interface {
 
 ```go
 type ReplacementContext interface {
-    EnsureImport(module string, export string) (localName string)
+    EnsureImport(module *Module, export string) (localRef string)
 }
 ```
 
-`EnsureImport` is idempotent: if the import already exists, it returns the existing local name; if not, it adds the import and returns the chosen local name.
+`EnsureImport` is idempotent: if the import already exists, it returns the existing local reference; if not, it adds the import and returns the chosen reference. The engine consults the current file's detected module system to pick the right identifier off `*Module` (e.g., `module.ESM` or `module.Closure`) — callers never spell out a system-specific path. The returned string is not guaranteed to be a bare identifier; see [import-matching.md](import-matching.md) for the per-system resolution order.
 
 Both `MatchContext` and `ReplacementContext` can be implemented by the same underlying struct, but the interfaces keep the concerns separate.
 
@@ -149,14 +149,18 @@ As a `Replacement`, it emits the correct local name for the imported symbol, add
 
 ```go
 func (imp *Import) Reify(ctx ReplacementContext, w FragmentWriter) {
-    localName := ctx.EnsureImport(imp.Module.Path, imp.Export)
-    w.WriteText(localName)
+    // EnsureImport routes to the active module system for the current file
+    // and looks up the system-specific module identifier on imp.Module.
+    localRef := ctx.EnsureImport(imp.Module, imp.Export)
+    w.WriteText(localRef)
 }
 ```
 
 When adding a new import, the local name defaults to the export name (e.g., export `"log"` → `import { log } from "..."`). If that name is already taken, the engine mangles — see below.
 
-### EnsureImport resolution and insertion
+### EnsureImport resolution and insertion (ESM files)
+
+The rules below describe how `EnsureImport` behaves for files detected as ESM. Closure files use a parallel set of rules owned by `closureSystem` — summarized in [import-matching.md](import-matching.md); the per-file system dispatch is transparent to rule authors and to `ctx.EnsureImport` callers.
 
 `EnsureImport(module, export)` covers named imports only in v1. Default and namespace imports are an additive extension — we'll ship them when a real rule needs to introduce one. The public surface for rule authors goes through `Module.Export(name)` → `Import` used as a `Replacement`; direct calls to `ctx.EnsureImport` from user code are rare.
 
@@ -302,8 +306,8 @@ There is **no continuation re-indentation**: a multi-line spliced value keeps it
 
 ```go
 func MigrateLogger(r *tsqr.Rule) {
-    oldLoggerMod := &tsqr.Module{Path: "old-logger"}
-    newLoggerMod := &tsqr.Module{Path: "new-logger"}
+    oldLoggerMod := &tsqr.Module{ESM: "old-logger", Closure: "my.old.logger"}
+    newLoggerMod := &tsqr.Module{ESM: "new-logger", Closure: "my.new.logger"}
 
     oldLog := oldLoggerMod.Export("log")
     newLog := newLoggerMod.Export("log")
