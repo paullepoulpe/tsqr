@@ -25,7 +25,7 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Project structure
 - [x] Package layout — single module, fat root + runner separated, standard rules as separate module
-- [ ] Internal plumbing API — how the runner wires components together
+- [x] Internal plumbing API — how the runner wires components together. Consolidated in `internals.md`: per-file context struct (owns parsed AST, import map, module system, checker, mutable EnsureImport memoization / import-ref tracking / submitted Fixes; implements MatchContext + ReplacementContext; one per file, no cross-goroutine sharing). Fix-to-TextEdit pipeline: parse → detect-system → build-import-map → acquire-checker → register-handlers → walk-and-submit → drain-fixes-via-Reify → classify-refs → dead-import-removal (apply-mode only) → conflict-detection → emit. Per-file rule setup is intentionally simple (no per-goroutine cache) pending benchmarks. `package-layout.md` updated for the new public types (`FragmentWriter`, `NodeSpan`, `SkipTriviaNode`) and the internal module-system types.
 
 ## Testing
 - [x] Testing — snapshot-based rule testing with .expected/.diagnostics files, -update flag, TestRule helper

@@ -19,23 +19,41 @@ A single module with multiple packages provides the same code organization witho
 
 ```
 tsqr/                   # Root package — the rule-authoring API
-                         # Matcher, Pattern, Capture, CaptureVariadic,
-                         # MatcherFunc, Module, Import, Searchable,
-                         # PendingQuery, IndexableMatcher,
-                         # Replacement, Template,
-                         # Rule, RuleContext, On()
+                         # Matching:      Matcher, TopLevelMatcher, Indexable, Searchable,
+                         #                NamedIdentifier, NamedPropertyAccess,
+                         #                Pattern, Capture, CaptureVariadic, MatcherFunc,
+                         #                Module, Import
+                         # Replacement:   Replacement, FragmentWriter, NodeSpan,
+                         #                SkipTriviaNode, Template,
+                         #                Fix, Replace, InsertBefore, InsertAfter,
+                         #                Combine, SkipTrivia
+                         # Rules:         Rule, RuleContext, RuleFunc, On()
+                         # File scoping:  PendingQuery, QueryProvider (public types only)
 
-tsqr/runner/             # Runner, ResultCollector, FileResult, RunOptions
+tsqr/runner/             # Runner, RunOptions, ResultCollector,
+                         # FileResult, Diagnostic, FileError
                          # Orchestration: file discovery, parallel execution,
                          # AST walking, result collection
 
 tsqr/internal/           # Implementation details not part of the public API
-                         # ImportMap, kind-indexed dispatch, pattern parsing,
-                         # placeholder preprocessing, AST walking internals
+                         # fileContext (implements MatchContext + ReplacementContext),
+                         # ImportMap, ImportEntry, LocalKind,
+                         # ModuleSystem + esmSystem / closureSystem,
+                         # fragment-to-TextEdit lowering, structural diffing,
+                         # dead-import classification, conflict detection,
+                         # pattern cache, kind-indexed dispatch, AST walking
 
 rules/                   # Standard rule set (separate Go module)
                          # Curated, reusable rules that depend on tsqr/
 ```
+
+### Public types recap
+
+The rule-authoring API (`tsqr/`) exposes the types a rule author or custom-matcher author needs: interfaces rules plug into, built-in matchers and replacements, Fix factories, and Module metadata. `FragmentWriter` and `NodeSpan` are public because custom `Replacement` authors need to implement `Reify` and pass nodes to Fix factories; they aren't internal plumbing.
+
+`ModuleSystem` is **internal in v1** per [import-matching.md](import-matching.md). Two built-in implementations ship in `tsqr/internal/`; the interface is promotable to public additively if a real "bring your own module system" need surfaces.
+
+`Runner`, `ResultCollector`, and result types live in `tsqr/runner/` — orchestration is a separate concern from rule definition, and consumers may replace the runner entirely. See [internals.md](internals.md) for the engine-internal seams and the per-file pipeline.
 
 ## Design Rationale
 

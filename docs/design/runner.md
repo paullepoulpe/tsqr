@@ -188,6 +188,8 @@ For each `RuleFunc`:
 2. Call the `RuleFunc` — this creates fresh `Capture` instances and calls `On()`, which uses the context to query `Kinds(ctx)` and build the Kind-indexed handler map.
 3. Merge the rule's handlers into a combined map.
 
+Per-file rule setup is deliberately simple — each file pays the full cost of `RuleFunc` invocation and `Kinds(ctx)` queries. Most of that work is file-invariant (matcher tree construction, pattern parsing, static kind derivation) and could in principle be done once per worker goroutine with Capture reset between files. That optimization is held off for v1 until benchmarks show it matters; it is fully additive (no API change, no new rule-author concepts) when needed. Pattern parsing is already cached globally (see "Rule Lifecycle" below), which covers the highest-frequency chunk of this work.
+
 ```go
 combinedHandlers := make(map[ast.Kind][]handler)
 
@@ -235,9 +237,7 @@ Call `Collector.OnFileResult()` with the file's diagnostics and replacements.
 
 ### Single-pass execution
 
-A run consists of **one** AST walk per file. Replacements produced by rules are collected during the walk and applied to the file text once at the end; they are **not** re-scanned by other rules in the same run.
-
-Consequences:
+A run consists of **one** AST walk per file. Replacements produced by rules are collected during the walk and applied to the file text once at the end; they are **not** re-scanned by other rules in the same run.Consequences:
 
 - A rule cannot depend on another rule's output materializing first. Rules that need cleanup after a transformation (e.g., collapsing a new empty block) must express that in their own `Replacement`, not rely on a second rule.
 - Conflict detection runs once, on the flat set of `TextEdit`s produced in the pass. The state space stays bounded.

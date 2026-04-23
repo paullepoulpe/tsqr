@@ -90,6 +90,8 @@ Two file input modes: explicit file list, or autosearch via a corpus and `Search
 
 Single Go module. Fat root package (`tsqr/`) for the rule-authoring API, `tsqr/runner/` for orchestration, `tsqr/internal/` for implementation details. Standard rules in a separate module (`rules/`). ([package-layout.md](package-layout.md))
 
+For the engine's internal seams — per-file context struct, the Fix-to-TextEdit pipeline, concurrency model, and extension-seam map — see [internals.md](internals.md).
+
 ## tsgo Integration
 
 tsgo's packages are under `internal/`, preventing direct import by external Go modules. We adopt the **shim approach** used by [tsgolint](https://github.com/typescript-eslint/tsgolint): code-generated shim packages that re-export tsgo's internal types via type aliases and `//go:linkname`. This allows tsqr to use tsgo's AST types directly (`*ast.Node`, `ast.Expression`, etc.) without forking. ([tsgo-integration.md](tsgo-integration.md))
