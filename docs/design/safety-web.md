@@ -135,6 +135,120 @@ The `CouldBe` implementation relies on three checker methods that tsgo keeps und
 
 These are added to tsqr's shim layer via `//go:linkname` per the pattern in [tsgo-integration.md](tsgo-integration.md) — purely additive, same mechanism already used for other checker operations.
 
+## Fixer conventions
+
+Safety-web fixers aim for **secure by construction**, not "applyable and reviewed later." The tool never suggests `htmlSafeByReview` or any other human-review wrapper — those are escape hatches, and training developers to reach for them defeats the purpose. Every fix and every suggestion either makes the code safe by its shape, or isn't offered.
+
+### Canonical Fix vs Suggestions
+
+A diagnostic may carry at most **one canonical `Fix`** (auto-applied by `safety-web fix` and in `--fix` mode) and any number of labeled **`Suggestion`s** (surfaced as LSP code actions, never auto-applied; see [rule.md](rule.md) on `Report(node, msg, fix, suggestions...)`).
+
+The canonical `Fix` is produced **only** when the rule can prove the transformation is safe without human intervention. Concretely: when the assigned value is a **plain-text literal** (a string or no-interpolation template literal containing no HTML special characters `<`, `>`, `&`, `'`, `"`). In that case the rewrite to the text-safe equivalent is guaranteed behaviorally identical because there's nothing for the HTML parser to misinterpret. Empty literals (`''`, `""`, `` `` ``) are a subset of this case.
+
+For every other value shape, there is no canonical `Fix`. Suggestions offer secure-by-construction alternatives that the developer picks among:
+
+- **`textContent = value`** — discards HTML; correct when HTML was a mistake.
+- **`htmlEscape(value)`** — renders user content as visible, escaped text.
+- **`sanitizeHtml(value)`** — sanitizes untrusted HTML content through safevalues' sanitizer.
+
+Each rule picks the subset that makes sense for its banned sink (e.g., `eval` / `Function()` rules typically have no meaningful secure alternative and are diagnostic-only).
+
+### Why no "already-safe type" case
+
+In principle, a value already typed as `SafeHtml` / `TrustedHTML` would qualify for canonical-fix status. In practice, such code doesn't compile — `SafeHtml` isn't assignable to `string`, and `innerHTML` expects a string — so the diagnostic never fires. No need to handle this case.
+
+### Shared classifier
+
+A single predicate in `safety-web/internal/classify` covers the canonical-fix gate:
+
+```go
+// IsPlainTextLiteral reports whether node is a string literal or a
+// no-interpolation template literal whose content contains no HTML
+// special characters (< > & ' "). Callers use this to decide whether
+// a rewrite to textContent (or equivalent) is guaranteed behaviorally
+// equivalent.
+func IsPlainTextLiteral(node *ast.Node) bool
+```
+
+No checker involvement needed — purely AST-level. If more classification cases earn their keep later (integer literals stringifying to plain text, concat-of-literals, etc.), the predicate grows into an enum. For v1, one boolean does it.
+
+### Shared safevalues Module / Export constants
+
+Rule code references safevalues APIs through shared constants in `safety-web/internal/sv` — keeps every rule importing from one place, lets us update when safevalues' API evolves:
+
+```go
+var (
+    SafevaluesESM = &tsqr.Module{ESM: "safevalues", Closure: "safevalues"}
+    HtmlEscape    = SafevaluesESM.Export("htmlEscape")
+    SanitizeHtml  = SafevaluesESM.Export("sanitizeHtml")
+    ConcatHtmls   = SafevaluesESM.Export("concatHtmls")
+    // ...
+
+    SafevaluesDOM = &tsqr.Module{ESM: "safevalues/dom", Closure: "safevalues.dom"}
+    SafeElement   = SafevaluesDOM.Export("safeElement")
+    SafeDocument  = SafevaluesDOM.Export("safeDocument")
+    SafeScript    = SafevaluesDOM.Export("safeScript")
+    // ...
+)
+```
+
+No `htmlSafeByReview` / `urlSafeByReview` / etc. — deliberately omitted.
+
+### Per-sink fix helpers
+
+Each sink category ships a fix-dispatch helper in `safety-web/internal/sw` that takes the matched nodes, consults the classifier, and returns `(canonical tsqr.Fix, suggestions []tsqr.Suggestion)`:
+
+```go
+// InnerHTMLFix dispatches the right fix shape for innerHTML-family sinks.
+// receiverRepl and valueRepl are the Replacement-bearing captures from
+// the rule's Pattern.
+func InnerHTMLFix(
+    ctx *tsqr.RuleContext,
+    assignNode *ast.Node,
+    valueNode *ast.Node,
+    receiverRepl, valueRepl tsqr.Replacement,
+) (canonical tsqr.Fix, suggestions []tsqr.Suggestion) {
+    if classify.IsPlainTextLiteral(valueNode) {
+        canonical = tsqr.Replace(assignNode,
+            tsqr.Template("%e.textContent = %e", receiverRepl, valueRepl))
+        return
+    }
+    return nil, []tsqr.Suggestion{
+        {Label: "Use textContent (discards HTML)",
+         Fix: tsqr.Replace(assignNode,
+             tsqr.Template("%e.textContent = %e", receiverRepl, valueRepl))},
+        {Label: "Escape HTML via htmlEscape",
+         Fix: tsqr.Replace(assignNode,
+             tsqr.Template("%e(%e, %e(%e))", sv.SafeElement, receiverRepl, sv.HtmlEscape, valueRepl))},
+        {Label: "Sanitize via sanitizeHtml",
+         Fix: tsqr.Replace(assignNode,
+             tsqr.Template("%e(%e, %e(%e))", sv.SafeElement, receiverRepl, sv.SanitizeHtml, valueRepl))},
+    }
+}
+```
+
+Rule code becomes a one-liner:
+
+```go
+func BanInnerHTMLAssignments(r tsqr.Rule) {
+    r.SetName("ban-innerhtml-assignments")
+    r.RequireTypes(tsqr.WhenAvailable)
+
+    receiver := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Element"}}
+    value    := &tsqr.Capture{}
+
+    r.On(
+        tsqr.Pattern("%e.innerHTML = %e", receiver, value),
+        func(ctx *tsqr.RuleContext) {
+            fix, suggestions := sw.InnerHTMLFix(ctx, ctx.Node(), value.Node(), receiver, value)
+            ctx.Report(ctx.Node(), "innerHTML assignment on Element is an XSS risk.", fix, suggestions...)
+        },
+    )
+}
+```
+
+Similar per-sink helpers exist for `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `script.src`, etc. — each encapsulates the rewrite conventions for its sink.
+
 ## CLI shape
 
 The CLI is **subcommand-based** — each mode has its own verb, flags, and help text. LSP is its own subcommand rather than a flag because it's a completely different protocol (JSON-RPC over stdio, not a human-facing mode).

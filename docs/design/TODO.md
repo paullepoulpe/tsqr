@@ -54,7 +54,7 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Safety-web
 - [x] How to organize the code for a separate safety-web module / CLI — see `safety-web.md`. Long-run: separate repo consuming tsqr as a Go-module dep, with a single binary serving both CLI (subcommands: `check` / `fix` / `lsp` / `version`) and LSP roles. Transient during bootstrap: sibling Go module in the tsqr repo (`rules/safety_web/` plus `cmd/safety-web/`). Distribution via npm (primary, platform-specific binaries) + Go install / GitHub releases. Independent versioning with pinned tsqr dep. v1 is CLI-only, all rules always enabled — no native config file until the integration story (standalone vs ESLint plugin vs internal build) firms up.
-- [ ] Writing better fixers (incl. ones importing safevalues)
+- [x] Writing better fixers (incl. ones importing safevalues) — secure-by-construction philosophy (never `htmlSafeByReview` or similar human-review escape hatches). Canonical `Fix` only when the rule can prove the rewrite is safe: plain-text literals (strings / no-interpolation template literals without HTML special chars) rewrite to `textContent`-equivalent. Otherwise suggestions offer secure alternatives (`textContent`, `htmlEscape`, `sanitizeHtml`, per-sink). `SafeTyped` case dropped — the code wouldn't compile. Single `classify.IsPlainTextLiteral` predicate (AST-only, no checker). Shared `sv.*` Module/Export constants for safevalues (no by-review wrappers included). Per-sink fix-dispatch helpers (`InnerHTMLFix`, etc.) let rule code stay a one-liner.
 - [x] IDE integration approach — standalone LSP server built into the CLI, distributed as npm package wrapping platform-specific Go binaries, VS Code extension launches the binary
 
 ## Implementation gaps
