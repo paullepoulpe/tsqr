@@ -2,41 +2,62 @@
 
 ## Core Interface
 
-`Replacement` is the core abstraction for generating replacement code. It takes a `ReplacementContext` and produces a string of code.
+`Replacement` is the core abstraction for generating replacement code. It **reifies** a composable replacement description into a sequence of fragments — literal text authored by the rule, and AST-node references the engine reads from the source file.
 
 ```go
 type Replacement interface {
-    Text(ctx ReplacementContext) string
+    Reify(ctx ReplacementContext, w FragmentWriter)
+}
+
+type FragmentWriter interface {
+    WriteText(s string)     // authored literal text
+    WriteNode(n NodeSpan)   // engine emits source[n.Pos():n.End()]
+}
+
+type NodeSpan interface {
+    Pos() int
+    End() int
 }
 ```
 
-`ReplacementContext` provides per-file state needed during code generation:
+`NodeSpan` is an interface satisfied by `*ast.Node` directly (tsgo's AST nodes expose `Pos()` / `End()` methods) and by the `SkipTriviaNode` wrapper returned by `tsqr.SkipTrivia(n)`. See "Trivia and node spans" below.
+
+`ReplacementContext` provides per-file state needed during reification:
 
 ```go
 type ReplacementContext interface {
-    EnsureImport(module string, export string) (localName string)
+    EnsureImport(module *Module, export string) (localRef string)
 }
 ```
 
-`EnsureImport` is idempotent: if the import already exists, it returns the existing local name; if not, it adds the import and returns the chosen local name.
+`EnsureImport` is idempotent: if the import already exists, it returns the existing local reference; if not, it adds the import and returns the chosen reference. The engine consults the current file's detected module system to pick the right identifier off `*Module` (e.g., `module.ESM` or `module.Closure`) — callers never spell out a system-specific path. The returned string is not guaranteed to be a bare identifier; see [import-matching.md](import-matching.md) for the per-system resolution order.
 
 Both `MatchContext` and `ReplacementContext` can be implemented by the same underlying struct, but the interfaces keep the concerns separate.
+
+### Why fragments, not strings
+
+Reifying to a fragment sequence rather than a flat string gives the engine two structural guarantees that a string-based interface can't:
+
+- **Structural diffing.** Node fragments that are re-emitted at their original source position inside a `Replace` target stay anchored — their bytes never end up in a `TextEdit`, regardless of what a character diff algorithm might have chosen. See "Replacement Diffing" below.
+- **Dead-import liveness.** The engine can enumerate the nodes actually re-emitted by a `Fix` and treat references inside them as live, without re-parsing the output text. See [import-matching.md](import-matching.md).
+
+The same `Reify` call feeds both consumers; there is no separate introspection interface.
 
 ## Fix
 
 A `Fix` is a composable value describing one or more edits to apply together. It is constructed from free-standing factories, mirroring how `Pattern` / `Template` are values rather than method calls:
 
 ```go
-tsqr.Replace(node, r)      Fix   // replace node's source text with r's output
-tsqr.InsertBefore(node, r) Fix   // insert r before node
-tsqr.InsertAfter(node, r)  Fix   // insert r after node
+tsqr.Replace(n NodeSpan, r Replacement)      Fix   // replace n's source text with r's output
+tsqr.InsertBefore(n NodeSpan, r Replacement) Fix   // insert r before n
+tsqr.InsertAfter(n NodeSpan, r Replacement)  Fix   // insert r after n
 
 // Composition
 tsqr.Combine(fixes ...Fix) Fix
 func (Fix) And(other Fix)  Fix   // fluent form
 ```
 
-Any node in the file is a valid target — not just `ctx.Node()`.
+`*ast.Node` satisfies `NodeSpan` directly, so typical call sites pass nodes without wrapping. For the token-only span, pass `tsqr.SkipTrivia(node)`; see "Trivia and node spans" below. Any node in the file is a valid target — not just `ctx.Node()`.
 
 Constructing a `Fix` does nothing by itself. The engine sees a `Fix` only when a rule submits it via one of:
 
@@ -48,7 +69,7 @@ Constructing a `Fix` does nothing by itself. The engine sees a `Fix` only when a
 
 ### Node references
 
-`Replace` / `InsertBefore` / `InsertAfter` capture the given `*ast.Node` at construction time. These node pointers are only meaningful within the current callback — they refer to the current file's AST, which is released after the pass. Constructing a `Fix` in one callback and applying it in another callback (e.g., on a different file) is not supported.
+`Replace` / `InsertBefore` / `InsertAfter` capture the given `NodeSpan` at construction time. The underlying `*ast.Node` (whether passed directly or wrapped in `SkipTriviaNode`) is only meaningful within the current callback — it refers to the current file's AST, which is released after the pass. Constructing a `Fix` in one callback and applying it in another callback (e.g., on a different file) is not supported.
 
 ### Trivia and node spans
 
@@ -63,20 +84,20 @@ tsgo follows TypeScript's convention and exposes two start positions:
 
 | Operation | Span / position |
 |---|---|
-| `Replace(node, r)` | `[node.Pos(), node.End())` |
-| `InsertBefore(node, r)` | at `node.Pos()` (before leading trivia) |
-| `InsertAfter(node, r)` | at `node.End()` — trailing trivia belongs to the next token, so there's no symmetric question |
-| `Capture.Text(ctx)` | `source[node.Pos():node.End()]` — splicing a captured node into a `Template` brings its attached leading comment along |
+| `Replace(n, r)` | `[n.Pos(), n.End())` |
+| `InsertBefore(n, r)` | at `n.Pos()` (before leading trivia) |
+| `InsertAfter(n, r)` | at `n.End()` — trailing trivia belongs to the next token, so there's no symmetric question |
+| `FragmentWriter.WriteNode(n)` from a `Capture` | `source[n.Pos():n.End()]` — splicing a captured node into a `Template` brings its attached leading comment along |
 
 **Opt-out: `tsqr.SkipTrivia`.** For rules that want the node's token span only (wrapping transforms, textual splicing without dragging comments along), use the `SkipTrivia` wrapper:
 
 ```go
 tsqr.Replace(tsqr.SkipTrivia(node), r)       // replaces [getStart(node), node.End())
 tsqr.InsertBefore(tsqr.SkipTrivia(node), r)  // inserts at getStart(node)
-msg.SkipTrivia().Text(ctx)                    // [getStart(), End()) for a captured node
+msg.SkipTrivia()                              // sibling Replacement whose Reify emits [getStart(), End())
 ```
 
-`tsqr.SkipTrivia(node *ast.Node) NodeSpan` returns a lightweight `{pos, end}` value. Fix factories accept either `*ast.Node` (mapping to `[Pos(), End())`) or `NodeSpan`. `*Capture` gets a symmetric `SkipTrivia() Replacement` method for the template side.
+`tsqr.SkipTrivia(node *ast.Node) SkipTriviaNode` returns a small wrapper value whose `Pos()` skips leading trivia and whose `End()` equals `node.End()`. Both `*ast.Node` and `SkipTriviaNode` satisfy the `NodeSpan` interface, so Fix factories and `FragmentWriter.WriteNode` accept either uniformly. `*Capture` gets a symmetric `SkipTrivia() Replacement` method for the template side.
 
 **Not handled by this knob.** Trailing-trivia cleanup (e.g., eating the `\n` after a removed statement so no blank line remains) is the formatter's job, not the Fix factory's. If real codemods surface a need for "full-line removal" semantics, we'll add `tsqr.FullLine(node)` as an additive API.
 
@@ -93,7 +114,7 @@ Rule authors can write their own.
 
 ### Capture (dual role)
 
-`Capture` implements both `Matcher` and `Replacement`. On the matching side it stores the matched node; on the replacement side it emits the node's original source text.
+`Capture` implements both `Matcher` and `Replacement`. On the matching side it stores the matched node; on the replacement side it reifies a single node fragment referring to that node.
 
 ```go
 type Capture struct {
@@ -111,14 +132,14 @@ func (c *Capture) Node() *ast.Node {
 }
 
 // Replacement interface
-func (c *Capture) Text(ctx ReplacementContext) string {
-    // Returns the original source text of the captured node
+func (c *Capture) Reify(ctx ReplacementContext, w FragmentWriter) {
+    w.WriteNode(c.node)
 }
 ```
 
 This makes `Capture` the bridge between matching and replacing — the same object is passed to both `Pattern` (as a `Matcher`) and `Template` (as a `Replacement`).
 
-`Capture.Text(ctx)` returns the captured node's source text including leading trivia; `capture.SkipTrivia()` returns a sibling `Replacement` that emits `[getStart(), End())` only. See "Trivia and node spans" above.
+`Capture` emits a node fragment spanning `[Pos(), End())` (including leading trivia); `capture.SkipTrivia()` returns a sibling `Replacement` whose `Reify` emits `[getStart(), End())` only. See "Trivia and node spans" above.
 
 ### Import (dual role)
 
@@ -127,14 +148,19 @@ This makes `Capture` the bridge between matching and replacing — the same obje
 As a `Replacement`, it emits the correct local name for the imported symbol, adding an import declaration if needed:
 
 ```go
-func (imp *Import) Text(ctx ReplacementContext) string {
-    // Calls ctx.EnsureImport() — returns existing local name or adds the import
+func (imp *Import) Reify(ctx ReplacementContext, w FragmentWriter) {
+    // EnsureImport routes to the active module system for the current file
+    // and looks up the system-specific module identifier on imp.Module.
+    localRef := ctx.EnsureImport(imp.Module, imp.Export)
+    w.WriteText(localRef)
 }
 ```
 
 When adding a new import, the local name defaults to the export name (e.g., export `"log"` → `import { log } from "..."`). If that name is already taken, the engine mangles — see below.
 
-### EnsureImport resolution and insertion
+### EnsureImport resolution and insertion (ESM files)
+
+The rules below describe how `EnsureImport` behaves for files detected as ESM. Closure files use a parallel set of rules owned by `closureSystem` — summarized in [import-matching.md](import-matching.md); the per-file system dispatch is transparent to rule authors and to `ctx.EnsureImport` callers.
 
 `EnsureImport(module, export)` covers named imports only in v1. Default and namespace imports are an additive extension — we'll ship them when a real rule needs to introduce one. The public surface for rule authors goes through `Module.Export(name)` → `Import` used as a `Replacement`; direct calls to `ctx.EnsureImport` from user code are rare.
 
@@ -252,7 +278,7 @@ tsqr.Template("newLogger.log(%e)", msg)
 
 Placeholders (`%e`, `%s`) are bound to `Replacement`s positionally, same as `Pattern` binds to `Matcher`s. `%_` is not valid in templates (there's nothing to "wildcard" in output).
 
-During code generation, each placeholder is replaced with the `.Text(ctx)` of its bound `Replacement`.
+Internally, `Template` pre-parses the template string once into an alternating sequence of literal chunks and placeholder indexes. Its `Reify` walks that sequence, forwarding literal chunks to `w.WriteText` and delegating each placeholder to the bound child's `Reify`. Nested `Template`s flatten naturally — the writer just accumulates the combined fragment stream.
 
 #### Output whitespace
 
@@ -270,9 +296,9 @@ During code generation, each placeholder is replaced with the `.Text(ctx)` of it
 
   and get `function wrap(x) {\n    return <expr>;\n}` rather than the raw literal with its leading newline and outer indentation.
 
-- **Trim each spliced placeholder value.** Each `Replacement`'s `Text(ctx)` output is passed through `strings.TrimSpace` before splicing — leading/trailing spaces, tabs, and newlines are removed. Internal whitespace is preserved. This prevents spurious spaces when a captured node's span includes leading whitespace trivia (e.g., a call argument on its own line whose `Pos()` starts right after the previous `(`).
+- **Trim each spliced placeholder value.** When `Template` delegates to a child for a placeholder, it wraps the outer `FragmentWriter` with a small trimming writer that buffers the child's emitted fragments, strips leading/trailing whitespace (spaces, tabs, newlines) from the combined output, and flushes the trimmed fragments onward. Internal whitespace is preserved. This prevents spurious spaces when a captured node's span includes leading whitespace trivia (e.g., a call argument on its own line whose `Pos()` starts right after the previous `(`).
 
-The trim happens inside `Template`, not inside `Capture.Text()` — `Capture.Text()` still returns the raw span `[Pos(), End())` so callers that want the original text (including attached whitespace/comments) get it. The cosmetic cleanup is scoped to template rendering.
+The trim is scoped to `Template`'s per-placeholder delegation — a bare `Capture` reified directly (outside a `Template`) still emits its raw `[Pos(), End())` span.
 
 There is **no continuation re-indentation**: a multi-line spliced value keeps its internal indentation. And **no guarantee of well-formatted output** — tsqr is a text transformer, not a pretty-printer. Users who want pretty output should run a formatter (prettier / dprint) on modified files after the rule pass.
 
@@ -280,8 +306,8 @@ There is **no continuation re-indentation**: a multi-line spliced value keeps it
 
 ```go
 func MigrateLogger(r *tsqr.Rule) {
-    oldLoggerMod := &tsqr.Module{Path: "old-logger"}
-    newLoggerMod := &tsqr.Module{Path: "new-logger"}
+    oldLoggerMod := &tsqr.Module{ESM: "old-logger", Closure: "my.old.logger"}
+    newLoggerMod := &tsqr.Module{ESM: "new-logger", Closure: "my.new.logger"}
 
     oldLog := oldLoggerMod.Export("log")
     newLog := newLoggerMod.Export("log")
@@ -305,31 +331,34 @@ func MigrateLogger(r *tsqr.Rule) {
 
 When a rule replaces a node, the replacement often only changes a small part of the original text. For example, replacing `oldLogger.log(msg, opts)` with `newLogger.info(msg, opts)` — only `oldLogger` and `log` changed, the arguments are identical.
 
-The engine automatically diffs the original source text of the replacement range against the generated replacement text (character-level, e.g., Myers diff) and decomposes the result into minimal `TextEdit`s covering only the parts that actually changed.
+The engine exploits the fragment structure returned by `Reify` to produce minimal `TextEdit`s, anchoring re-emitted node fragments to their original source bytes.
 
 ### Why
 
 - **Fewer false conflicts**: Two rules can independently touch different parts of the same parent node without triggering a conflict error. For example, one rule changes the callee while another transforms an argument — these don't actually overlap.
+- **Predictable minimality**: Node fragments re-emitted inside their own `Replace` target stay anchored by construction, not by the luck of a character diff.
 - **More precise diffs**: When surfacing changes to the user, the diff shows exactly what changed rather than entire replaced spans.
 
 ### How it works
 
 1. Rule callback submits a `Fix` via `ctx.Apply(fix)` or as the `fix` argument of `ctx.Report`.
-2. For each `Replace(node, r)` inside the `Fix`, the engine generates the full replacement text via `r.Text(ctx)`.
-3. Engine reads the original source text for the matched node's span.
-4. Engine diffs old vs new text, producing a list of minimal edits.
-5. Each edit is recorded as a `TextEdit` with absolute source positions. `InsertBefore` / `InsertAfter` lower to zero-width `TextEdit`s directly (no diffing needed).
+2. For each `Replace(target, r)` inside the `Fix`, the engine drives `r.Reify(ctx, w)` with an engine-supplied `FragmentWriter` that records the ordered fragment sequence.
+3. The engine walks the fragments in order, maintaining a cursor starting at `target.Pos()`:
+   - A **node fragment** whose source span `[p, e)` lies inside the target and satisfies `p >= cursor` is an **anchor**: the engine flushes any pending literal text as a single `TextEdit(cursor..p, pending)` and advances the cursor to `e`. The bytes `[p, e)` are left untouched — no edit is emitted across them.
+   - A **literal text fragment**, or a node fragment that falls outside the target / violates the cursor ordering, is accumulated as pending literal text rendered by reading the referenced bytes.
+4. At the end, any remaining pending literal text becomes `TextEdit(cursor..target.End(), pending)`.
+5. `InsertBefore(target, r)` lowers to a zero-width edit at `target.Pos()`; `InsertAfter(target, r)` lowers to a zero-width edit at `target.End()`. The inserted text is obtained by rendering `r`'s fragments into a plain string (no anchoring — there's no target span to anchor against).
 
-When the old and new text are identical (no actual change), no `TextEdit` is emitted. When the entire text is different, a single `TextEdit` covering the full span is produced — same as without diffing.
+When the old and new text for a region are identical (no actual change), no `TextEdit` is emitted. When the entire target is different, a single `TextEdit` covering the full span is produced — same outcome as without fragment anchoring.
 
 ### Conflict detection
 
-After diffing, conflicts are checked on the decomposed `TextEdit`s rather than the original replacement spans. Two edits conflict only if their character ranges actually overlap in the source text.
+Conflicts are checked on the emitted `TextEdit`s, not the original replacement spans. Two edits conflict only if their character ranges actually overlap in the source text.
 
 `InsertBefore`, `InsertAfter`, and `Replace` all lower to `TextEdit`s and use the same rule:
-- `InsertBefore(node, x)` → zero-width edit at `node.Pos()`
-- `InsertAfter(node, y)` → zero-width edit at `node.End()`
-- `Replace(node, r)` → edit on `[node.Pos(), node.End())` (possibly decomposed)
+- `InsertBefore(n, x)` → zero-width edit at `n.Pos()`
+- `InsertAfter(n, y)` → zero-width edit at `n.End()`
+- `Replace(n, r)` → edit(s) covering a subset of `[n.Pos(), n.End())`, split around anchored node fragments
 
 Zero-width edits at the same offset do not overlap by this rule, so two inserts at the same point compose rather than conflict. Their order is not specified; if it ever matters in practice, tests will catch it and we'll pin down an ordering then.
 

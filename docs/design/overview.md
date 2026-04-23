@@ -21,8 +21,8 @@ func MigrateLogger(r tsqr.Rule) {
     r.SetName("migrate-logger")
     r.SetDescription("Replace oldLogger with newLogger")
 
-    oldLoggerMod := &tsqr.Module{Path: "old-logger"}
-    newLoggerMod := &tsqr.Module{Path: "new-logger"}
+    oldLoggerMod := &tsqr.Module{ESM: "old-logger", Closure: "my.old.logger"}
+    newLoggerMod := &tsqr.Module{ESM: "new-logger", Closure: "my.new.logger"}
 
     oldLog := oldLoggerMod.Export("log")
     newLog := newLoggerMod.Export("log")
@@ -60,10 +60,10 @@ Two interfaces extend matching for performance and file discovery:
 
 ### Replacement
 
-- **`Replacement`** — Core interface: `Text(ctx ReplacementContext) string`. Generates replacement code. ([replacement.md](replacement.md))
+- **`Replacement`** — Core interface: `Reify(ctx ReplacementContext, w FragmentWriter)`. Emits a sequence of literal-text and node-reference fragments that the engine turns into minimal edits. ([replacement.md](replacement.md))
 - **`Template`** — Composes `Replacement`s using a TS/JS template with placeholders, mirroring `Pattern`.
 - **`Capture`** and **`Import`** are dual-role — they implement both `Matcher` and `Replacement`.
-- **Replacement diffing** — The engine automatically diffs replacements against original text to produce minimal edits, reducing false conflicts.
+- **Replacement diffing** — The engine exploits fragment structure to anchor re-emitted node subtrees, producing minimal `TextEdit`s and avoiding false conflicts.
 
 ### Rules
 
@@ -88,7 +88,9 @@ Two file input modes: explicit file list, or autosearch via a corpus and `Search
 
 ## Package Layout
 
-Single Go module. Fat root package (`tsqr/`) for the rule-authoring API, `tsqr/runner/` for orchestration, `tsqr/internal/` for implementation details. Standard rules in a separate module (`rules/`). ([package-layout.md](package-layout.md))
+Single Go module. Fat root package (`tsqr/`) for the rule-authoring API, `tsqr/runner/` for orchestration, `tsqr/cli/` for opt-in CLI scaffolding, `tsqr/internal/` for implementation details. Standard rules in a separate module (`rules/`). ([package-layout.md](package-layout.md))
+
+For the engine's internal seams — per-file context struct, the Fix-to-TextEdit pipeline, concurrency model, and extension-seam map — see [internals.md](internals.md). For CLI-building scaffolding (formatters, progress, `cli.Main`), see [cli.md](cli.md).
 
 ## tsgo Integration
 

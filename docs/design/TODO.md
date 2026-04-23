@@ -25,7 +25,7 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Project structure
 - [x] Package layout — single module, fat root + runner separated, standard rules as separate module
-- [ ] Internal plumbing API — how the runner wires components together
+- [x] Internal plumbing API — how the runner wires components together. Consolidated in `internals.md`: per-file context struct (owns parsed AST, import map, module system, checker, mutable EnsureImport memoization / import-ref tracking / submitted Fixes; implements MatchContext + ReplacementContext; one per file, no cross-goroutine sharing). Fix-to-TextEdit pipeline: parse → detect-system → build-import-map → acquire-checker → register-handlers → walk-and-submit → drain-fixes-via-Reify → classify-refs → dead-import-removal (apply-mode only) → conflict-detection → emit. Per-file rule setup is intentionally simple (no per-goroutine cache) pending benchmarks. `package-layout.md` updated for the new public types (`FragmentWriter`, `NodeSpan`, `SkipTriviaNode`) and the internal module-system types.
 
 ## Testing
 - [x] Testing — snapshot-based rule testing with .expected/.diagnostics files, -update flag, TestRule helper
@@ -39,24 +39,24 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Typed rules
 - [x] Best-effort type checking and local reference resolution — WhenAvailable mode runs on every file, falls back to a single-file isolated checker on untyped files; ctx.HasFullTypes() lets rules branch on which checker they got
-- [ ] Writing tests for typed rules
-- [ ] Make safety-web rules check the types of the receiver
+- [x] Writing tests for typed rules — txtar-based fixture format; preamble `typed` directive builds an in-memory typed program over all virtual files; `-- name --` blocks split virtual files; snapshots (`.txtar.expected` / `.txtar.diagnostics`) mirror the structure. Typed/untyped branches tested via two fixtures (no auto-run in both modes). `Always`-skip notices surface in `.diagnostics` with a `notice[rule]` tag.
+- [x] Make safety-web rules check the types of the receiver — `Capture` gains an optional `Constraint Matcher` field (tsqr core) so a receiver capture can require "node satisfies X". safety-web ships a shared `CouldBe{TypeName}` matcher that uses tsgo's `ResolveName` to find the target type in scope, then checks bidirectional `IsAssignableTo` (`||`) against the receiver — handles subtyping, unions, structural compatibility uniformly, and degrades gracefully when either the target type isn't in scope (Node-only projects without lib.dom) or the receiver resolves to `any` (untyped file). Rules with type checks declare `RequireTypes(WhenAvailable)`; rules without (e.g., `ban-eval-calls`) stay at `Never`. Three shim additions (`ResolveName`, `GetDeclaredTypeOfSymbol`, `IsAssignableTo`) layered on tsgo's internal checker methods.
 
 ## Runner
 - [x] Running based on a tsconfig — explicit TsconfigPaths []string on RunOptions; one typed program per listed tsconfig; per-file routing via the tsconfig's include set; isolated checker fallback for uncovered files; notices emitted when Always rules skip (opt-out via SilentUntyped). Orthogonal to Corpus-driven file discovery.
 
 ## Import system
-- [ ] Supporting other types of imports (e.g. Closure JavaScript)
+- [x] Supporting other types of imports (e.g. Closure JavaScript) — `Module` is a per-system fact sheet (`ESM`, `Closure` fields); `Export(name)` assumes uniform export names. Engine factors per-system logic behind an internal `ModuleSystem` interface with `Detect` / `BuildImportMap` / `EnsureImport` / `RemoveSpecifier`; ships ESM and Closure built-ins. Matching/liveness/diff stay generic via `LocalKind` (Bound / Namespace / Qualified) on `ImportEntry`. `ModuleSystem` stays internal in v1.
 
 ## Performance
 - [x] Double keyed matchers — optional NamedIdentifier / NamedPropertyAccess capability interfaces for narrow name-keyed dispatch on Identifier and PropertyAccessExpression; Pattern wraps a base type into thin outer types that implement the capability only when the root has a literal name
-- [ ] Benchmarks for understanding rule performance
+- [x] Benchmarks for understanding rule performance — framework-level observability shipped in `runner.md`. `Runner.Run` returns a `RunMetrics` value with always-on atomic counters (files / nodes / handlers fired / matches / fixes / edits / dead-imports / conflicts, plus per-rule counters) and opt-in `PhaseTimings` via `RunOptions.Profile` (per-phase wall clock + per-rule wall clock). pprof labels always emitted for clean external profiling. Counter list deliberately narrow — each measurement maps to a deferred design decision.
 
 ## Safety-web
-- [ ] How to organize the code for a separate safety-web module / CLI
-- [ ] Writing better fixers (incl. ones importing safevalues)
+- [x] How to organize the code for a separate safety-web module / CLI — see `safety-web.md`. Long-run: separate repo consuming tsqr as a Go-module dep, with a single binary serving both CLI (subcommands: `check` / `fix` / `lsp` / `version`) and LSP roles. Transient during bootstrap: sibling Go module in the tsqr repo (`rules/safety_web/` plus `cmd/safety-web/`). Distribution via npm (primary, platform-specific binaries) + Go install / GitHub releases. Independent versioning with pinned tsqr dep. v1 is CLI-only, all rules always enabled — no native config file until the integration story (standalone vs ESLint plugin vs internal build) firms up.
+- [x] Writing better fixers (incl. ones importing safevalues) — secure-by-construction philosophy (never `htmlSafeByReview` or similar human-review escape hatches). Canonical `Fix` only when the rule can prove the rewrite is safe: plain-text literals (strings / no-interpolation template literals without HTML special chars) rewrite to `textContent`-equivalent. Otherwise suggestions offer secure alternatives (`textContent`, `htmlEscape`, `sanitizeHtml`, per-sink). `SafeTyped` case dropped — the code wouldn't compile. Single `classify.IsPlainTextLiteral` predicate (AST-only, no checker). Shared `sv.*` Module/Export constants for safevalues (no by-review wrappers included). Per-sink fix-dispatch helpers (`InnerHTMLFix`, etc.) let rule code stay a one-liner.
 - [x] IDE integration approach — standalone LSP server built into the CLI, distributed as npm package wrapping platform-specific Go binaries, VS Code extension launches the binary
 
 ## Implementation gaps
-- [x] tsgo trivia and node positions — default span is `[Pos(), End())` (leading trivia included) for `Replace`/`InsertBefore`/`Capture.Text`; `InsertAfter` at `End()` (trailing trivia owned by next token). Opt-out via `tsqr.SkipTrivia(node)` (`NodeSpan` value accepted by Fix factories) and `capture.SkipTrivia()` (sibling `Replacement`), which use `[getStart(), End())`.
-- [ ] Dead import removal
+- [x] tsgo trivia and node positions — default span is `[Pos(), End())` (leading trivia included) for `Replace`/`InsertBefore`/`Capture.Text`; `InsertAfter` at `End()` (trailing trivia owned by next token). Opt-out via `tsqr.SkipTrivia(node)` (`SkipTriviaNode` wrapper accepted by Fix factories and `FragmentWriter.WriteNode`) and `capture.SkipTrivia()` (sibling `Replacement`), which use `[getStart(), End())`.
+- [x] Dead import removal — intent-based liveness via `Reify`-produced fragments: references inside re-emitted node fragments are live, references inside a `Replace` target but not re-emitted are covered. An import specifier is removed only when it had at least one reference before the run, every reference is covered, and it was not re-ensured via `EnsureImport`. Type-only imports treated uniformly. Runs only when fixes are being applied.

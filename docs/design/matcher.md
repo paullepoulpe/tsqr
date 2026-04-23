@@ -102,14 +102,18 @@ Since `Matcher` is a simple interface, matchers compose naturally:
 
 ### Capture
 
-A struct that always matches and stores the matched node. Implements both `Matcher` and `Replacement` (see [replacement.md](replacement.md)) — it captures a node during matching and emits its source text during replacement.
+A struct that always matches and stores the matched node. Implements both `Matcher` and `Replacement` (see [replacement.md](replacement.md)) — it captures a node during matching and re-emits its subtree during reification.
 
 ```go
 type Capture struct {
-    node *ast.Node
+    Constraint Matcher    // optional: if set, node must also satisfy this matcher
+    node       *ast.Node
 }
 
 func (c *Capture) Match(ctx *MatchContext, node *ast.Node) bool {
+    if c.Constraint != nil && !c.Constraint.Match(ctx, node) {
+        return false
+    }
     c.node = node
     return true
 }
@@ -117,11 +121,9 @@ func (c *Capture) Match(ctx *MatchContext, node *ast.Node) bool {
 func (c *Capture) Node() *ast.Node {
     return c.node
 }
-
-func (c *Capture) Text() string {
-    // Returns the original source text of the captured node
-}
 ```
+
+The optional `Constraint` field covers the common pattern of "capture this node, but only if it satisfies an additional predicate" — for example, capturing a receiver expression only when its type could be a DOM `Element`. Without a `Constraint`, `Capture` matches unconditionally (the default behavior). The node is assigned only when the constraint passes, so a failed match leaves no stale state.
 
 Usage — the same `msg` object is used in both `Pattern` (matching) and `Template` (replacement):
 
@@ -130,9 +132,18 @@ msg := &tsqr.Capture{}
 
 r.On(tsqr.Pattern("oldLogger.log(%e)", msg), func(ctx *tsqr.RuleContext) {
     ctx.Report(ctx.Node(), "Use newLogger instead.")
-    ctx.Replace(ctx.Node(), tsqr.Template("newLogger.log(%e)", msg))
+    ctx.Apply(tsqr.Replace(ctx.Node(), tsqr.Template("newLogger.log(%e)", msg)))
 })
 ```
+
+Usage with a constraint — capture only receivers whose type could be an `Element`:
+
+```go
+receiver := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Element"}}
+r.On(tsqr.Pattern("%e.innerHTML = %_", receiver), ...)
+```
+
+See [safety-web.md](safety-web.md) for the `CouldBe` matcher and the conventions for type-aware safety-web rules.
 
 ### CaptureVariadic
 
