@@ -66,7 +66,6 @@ A `safety-web init` subcommand that scaffolds a config file is plausible but def
 | Flag | Meaning | Applies to |
 |---|---|---|
 | `--tsconfig PATH` (repeatable) | Typed program(s) to load. Forwarded to `runner.RunOptions.TsconfigPaths`. | `check`, `fix` |
-| `--config PATH` | Override config file location (default: auto-discover from project root). | `check`, `fix`, `lsp` |
 | `--format FORMAT` | Output format for diagnostics: `text` (default, human-readable), `json`, `sarif`. | `check`, `fix` (fix uses `text` unless overridden) |
 | `--silent-untyped` | Suppress `Always`-rule skip notices (per [runner.md](runner.md)). | `check`, `fix` |
 
@@ -74,8 +73,24 @@ A `safety-web init` subcommand that scaffolds a config file is plausible but def
 
 - `0` — no diagnostics, or fixes applied successfully.
 - `1` — diagnostics found (`check`); unapplied conflicts or unrecoverable fix failures (`fix`).
-- `2` — internal error (bad config, unloadable tsconfig, etc.). Matches the runner's "fatal setup conditions" return from `Runner.Run`.
+- `2` — internal error (bad flags, unloadable tsconfig, etc.). Matches the runner's "fatal setup conditions" return from `Runner.Run`.
 
 ### File selection
 
-Positional arguments are explicit file paths (or globs, if we want to support them at the CLI level). When no positional arguments are given, the tool falls back to the config file's patterns or autosearch. Details below are pending the config-file discussion.
+Positional arguments are explicit file paths. At least one is required in v1 — there is no implicit "run on the whole project" fallback. Glob expansion is left to the shell.
+
+### Rules enabled in v1
+
+**All safety-web rules are always enabled in v1.** There is no flag or config entry to disable individual rules. This keeps the CLI surface minimal while the integration story is being worked out.
+
+### No config file in v1
+
+Safety-web v1 is driven entirely by CLI flags and positional arguments — no config file, no auto-discovery of project settings beyond what's passed explicitly. The goal is to keep the CLI surface minimal until we know how teams actually integrate it.
+
+**Why defer.** The most likely integration paths each imply a different config surface, and committing to one now risks duplicating work later:
+
+- **Standalone binary.** Teams run safety-web directly in CI / pre-commit. This is the case where a native config file (e.g., `safety-web.json` JSONC) would eventually make sense.
+- **ESLint plugin.** If safety-web ends up surfacing its rules through ESLint, ESLint's own config mechanism handles rule enable/disable, severity, per-file overrides, and `// eslint-disable`-style comment directives. Shipping our own config format in parallel would duplicate that surface and fragment user configuration.
+- **Internal build integration.** Google-internal build systems may have their own preferred config format (Bazel attributes, BUILD files, etc.). Same concern — our config would compete with the existing mechanism.
+
+Until one of these integrations is concrete enough to design against, the CLI is the supported surface and teams script around it. Whatever config mechanism v1.x adds is additive — a config file can layer on top of the existing CLI without changing flag semantics.

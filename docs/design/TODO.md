@@ -53,7 +53,7 @@ Topics to discuss and document. Check off as they are resolved.
 - [ ] Benchmarks for understanding rule performance
 
 ## Safety-web
-- [ ] How to organize the code for a separate safety-web module / CLI
+- [x] How to organize the code for a separate safety-web module / CLI — see `safety-web.md`. Long-run: separate repo consuming tsqr as a Go-module dep, with a single binary serving both CLI (subcommands: `check` / `fix` / `lsp` / `version`) and LSP roles. Transient during bootstrap: sibling Go module in the tsqr repo (`rules/safety_web/` plus `cmd/safety-web/`). Distribution via npm (primary, platform-specific binaries) + Go install / GitHub releases. Independent versioning with pinned tsqr dep. v1 is CLI-only, all rules always enabled — no native config file until the integration story (standalone vs ESLint plugin vs internal build) firms up.
 - [ ] Writing better fixers (incl. ones importing safevalues)
 - [x] IDE integration approach — standalone LSP server built into the CLI, distributed as npm package wrapping platform-specific Go binaries, VS Code extension launches the binary
 
