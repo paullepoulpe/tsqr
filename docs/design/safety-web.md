@@ -44,6 +44,97 @@ Per [ide-integration.md](ide-integration.md), the same binary serves both CLI an
 
 Safety-web versions independently of tsqr. The tsqr dependency is pinned in safety-web's `go.mod`; each safety-web release selects which tsqr version to consume. Breaking changes in tsqr core are absorbed by a coordinated safety-web release rather than forcing every downstream consumer to upgrade simultaneously.
 
+## Rule authoring conventions
+
+Safety-web rules port the rules shipped by [google/safety-web](https://github.com/google/safety-web) (which vendors tsetse's pattern engines). The tsetse approach registers handlers by **property name** first (analogous to tsqr's `NamedPropertyAccess` capability), then narrows on receiver type via name-walking (`PropertyMatcher.typeMatches`). The port keeps the same overall shape but benefits from two tsqr features tsetse doesn't have:
+
+- **Assignability-based type checks** via tsgo's full `IsAssignableTo` rather than name-walking. Handles structural compatibility, unions, intersections, and subtyping uniformly.
+- **`WhenAvailable`** type requirement — rules stay useful on files that aren't in a typed program.
+
+### The `CouldBe` matcher
+
+Safety-web ships a shared matcher that expresses "this node's type could be `T`," defined in `safety-web/internal/sw`:
+
+```go
+type CouldBe struct {
+    TypeName string // e.g. "Element", "HTMLElement", "HTMLScriptElement"
+}
+
+func (c *CouldBe) Match(ctx tsqr.MatchContext, node *ast.Node) bool {
+    target := c.resolveTarget(ctx.TypeChecker(), ctx.SourceFile())
+    if target == nil {
+        return true // target type not in scope — degrade to match
+    }
+    typ := ctx.TypeChecker().GetTypeAtLocation(node)
+    return ctx.TypeChecker().IsAssignableTo(target, typ) ||
+           ctx.TypeChecker().IsAssignableTo(typ, target)
+}
+
+func (c *CouldBe) resolveTarget(tc Checker, sf *ast.SourceFile) Type {
+    // ResolveName walks global scope when excludeGlobals=false, so DOM
+    // types from lib.dom.d.ts resolve naturally. A locally-declared
+    // `class Element { ... }` shadows the global — correct behavior
+    // for the matcher, since the user's own Element is what they meant.
+    sym := tc.ResolveName(sf, c.TypeName, SymbolFlagsType, false)
+    if sym == nil {
+        return nil
+    }
+    return tc.GetDeclaredTypeOfSymbol(sym)
+}
+```
+
+**Why `||` (bidirectional)**: when the receiver is a subtype (`HTMLElement` vs `Element`), only one direction of `IsAssignableTo` holds; `||` catches that. When the receiver is `any` (unresolvable — untyped file, isolated checker gives up), both directions trivially succeed and the matcher matches. This is the graceful-degradation behavior we want — TypeScript's own handling of `any` does the work, no explicit "WhenUnknown" knob needed.
+
+**Degradation paths**:
+- **Target type not in scope** (`ResolveName` returns `nil`) → matcher matches. Happens when the project doesn't include `lib.dom.d.ts` (Node-only projects running DOM rules). Pattern-only matching is the safe default.
+- **Receiver type is `any`** → both directions of `IsAssignableTo` trivially true → matcher matches. Happens on files not covered by a typed program.
+
+**Memoization**: `CouldBe` caches the resolved `Type` per checker pointer (`map[Checker]Type` behind a mutex). Re-matches on the same file hit the cache; a new file with a new checker re-resolves. Skip caching for v1 unless `RunMetrics.Profile` reveals it matters.
+
+### Rule shape
+
+Rules combine `Capture.Constraint` (see [matcher.md](matcher.md)) with `CouldBe` to express "capture this receiver, but only if it could be an `Element`":
+
+```go
+func BanInnerHTMLAssignments(r tsqr.Rule) {
+    r.SetName("ban-innerhtml-assignments")
+    r.RequireTypes(tsqr.WhenAvailable)
+
+    receiver := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Element"}}
+    value    := &tsqr.Capture{}
+
+    r.On(
+        tsqr.Pattern("%e.innerHTML = %e", receiver, value),
+        func(ctx *tsqr.RuleContext) {
+            ctx.Report(
+                ctx.Node(),
+                "innerHTML assignment on Element is an XSS risk; use a sanitizer or TrustedHTML.",
+                nil, // fix TBD; see "Writing better fixers" TODO
+            )
+        },
+    )
+}
+```
+
+### Type requirement convention
+
+All safety-web rules that use a type check declare `RequireTypes(tsqr.WhenAvailable)`. This ensures:
+
+- On typed files: full-program checker resolves DOM types, `CouldBe` enforces the banned-receiver-type condition precisely.
+- On untyped files: isolated checker returns `any` for cross-file types, `CouldBe` degrades to match, rule fires by pattern alone (higher FP rate, but still useful in LSP / ad-hoc scenarios).
+
+Rules with no type dependency (e.g., `ban-eval-calls`, `ban-function-calls` on the literal `Function` constructor) use `RequireTypes(tsqr.Never)` and run everywhere without any checker involvement.
+
+### Shim additions
+
+The `CouldBe` implementation relies on three checker methods that tsgo keeps under `internal/`:
+
+- `ResolveName(location, name, meaning, excludeGlobals)` — resolves a name in scope, optionally including globals.
+- `GetDeclaredTypeOfSymbol(symbol)` — gets the type declared by a symbol.
+- `IsAssignableTo(source, target)` — tsgo's assignability check.
+
+These are added to tsqr's shim layer via `//go:linkname` per the pattern in [tsgo-integration.md](tsgo-integration.md) — purely additive, same mechanism already used for other checker operations.
+
 ## CLI shape
 
 The CLI is **subcommand-based** — each mode has its own verb, flags, and help text. LSP is its own subcommand rather than a flag because it's a completely different protocol (JSON-RPC over stdio, not a human-facing mode).
