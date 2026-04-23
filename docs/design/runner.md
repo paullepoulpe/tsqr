@@ -27,6 +27,7 @@ type RunOptions struct {
     Files          []string // Explicit file list — if empty, autosearch is used
     TsconfigPaths  []string // tsconfig files used to set up typed programs
     SilentUntyped  bool     // suppress the per-file notice when Always rules skip
+    Profile        bool     // populate RunMetrics.PhaseTimings; see "Metrics and observability"
 }
 ```
 
@@ -86,6 +87,99 @@ type FileError struct {
     Err     error  // wrapped underlying error, if any
 }
 ```
+
+### Optional collector capabilities
+
+Collectors may implement additional capability interfaces to get notified of lifecycle events beyond per-file results:
+
+```go
+// Called once, after the planning phase completes and before any per-file
+// processing starts. Consumers use this to size progress bars or
+// pre-allocate buffers.
+type PlanAware interface {
+    OnPlanComplete(totalFiles int)
+}
+
+// Called once, after all files have been processed and the RunMetrics
+// have been finalized. Consumers use this for summary output.
+type SummaryAware interface {
+    OnRunComplete(metrics RunMetrics)
+}
+```
+
+The runner type-asserts these interfaces on the collector and invokes them if implemented. Collectors that don't implement them are invoked only via `OnFileResult` (existing behavior).
+
+## Metrics and observability
+
+`Runner.Run` tracks lightweight counters during every run and returns a `RunMetrics` value. Phase-level timings and per-rule wall clock are gated behind an opt-in `Profile` flag to avoid `time.Since` overhead on high-frequency paths.
+
+```go
+func (runner *Runner) Run(opts RunOptions) (RunMetrics, error)
+
+type RunMetrics struct {
+    // Counters — always tracked, always-on atomic increments
+    FilesProcessed     int
+    NodesVisited       int64
+    HandlersFired      int64
+    MatchesProduced    int64
+    FixesSubmitted     int64
+    TextEditsEmitted   int64
+    DeadImportsRemoved int64
+    Conflicts          int64
+
+    // Per-rule counters
+    PerRule map[string]RuleCounters
+
+    // Phase timings — populated only when RunOptions.Profile is true
+    PhaseTimings *PhaseTimings
+}
+
+type RuleCounters struct {
+    HandlersFired   int64
+    MatchesProduced int64
+    FixesSubmitted  int64
+}
+
+type PhaseTimings struct {
+    Parse          time.Duration
+    ImportMapBuild time.Duration
+    CheckerSetup   time.Duration
+    Walk           time.Duration
+    ReifyDiff      time.Duration
+    DeadRemoval    time.Duration
+    ConflictCheck  time.Duration
+    PerRule        map[string]time.Duration // per-rule wall clock (Match + Reify)
+}
+```
+
+### Counters (always on)
+
+Counters are tracked with atomic increments and cost a few nanoseconds per update — negligible compared to AST walking, import-map construction, or type checking. They are always populated on the returned `RunMetrics`.
+
+### Timings (opt-in)
+
+Enable via `RunOptions.Profile = true`. When enabled:
+
+- Each per-file phase is wrapped with start/end timestamps; values aggregate across files.
+- Per-rule wall clock is measured by wrapping each `Match` and `Reify` call with `time.Since` and summing per rule name.
+
+When `Profile` is false, `RunMetrics.PhaseTimings` is nil. Consumers that don't care about timing pay zero overhead.
+
+### pprof integration
+
+The runner annotates goroutine work with `runtime/pprof` labels (rule name, phase) regardless of the `Profile` flag. External pprof profiling thus attributes cleanly to rules and phases without requiring framework-side timing. Label overhead is negligible and always worth paying.
+
+### Why this shape
+
+Each of these measurements maps to a deferred design decision (listed in [internals.md](internals.md) "Open implementation choices" and [runner.md](runner.md) "d. Set up all rules"):
+
+- `PhaseTimings.Walk` vs `PhaseTimings.ReifyDiff` — whether structural diffing actually pays off vs. the walk cost.
+- `PerRule` — identifies slow rules so rule authors can tune.
+- `HandlersFired` vs `MatchesProduced` ratio — hit rate of kind-indexed dispatch; tells us whether name-keyed dispatch is earning its keep.
+- `TextEditsEmitted` vs `FixesSubmitted` — average edits per fix, a proxy for structural diff effectiveness.
+- `DeadImportsRemoved` — raw volume of dead-import activity, useful for validating the import-cleanup feature.
+
+If a measurement doesn't map to a design decision or a user-facing concern, it doesn't go in. `RunMetrics` is intentionally narrow.
 
 The collector receives raw diagnostics and replacements per file. It's up to the caller to decide what to do with them (apply replacements, print diagnostics, aggregate, etc.).
 

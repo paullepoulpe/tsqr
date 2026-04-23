@@ -31,9 +31,16 @@ tsqr/                   # Root package — the rule-authoring API
                          # File scoping:  PendingQuery, QueryProvider (public types only)
 
 tsqr/runner/             # Runner, RunOptions, ResultCollector,
-                         # FileResult, Diagnostic, FileError
+                         # FileResult, Diagnostic, FileError,
+                         # RunMetrics, RuleCounters, PhaseTimings,
+                         # PlanAware, SummaryAware (optional collector interfaces)
                          # Orchestration: file discovery, parallel execution,
                          # AST walking, result collection
+
+tsqr/cli/                # Opt-in scaffolding for building CLI tools
+                         # Formatters (text / json / sarif), Multi,
+                         # Progress, Main, RegisterStandardFlags
+                         # Not imported by tsqr/ or tsqr/runner/ — consumers opt in.
 
 tsqr/internal/           # Implementation details not part of the public API
                          # fileContext (implements MatchContext + ReplacementContext),

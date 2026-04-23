@@ -88,9 +88,9 @@ Two file input modes: explicit file list, or autosearch via a corpus and `Search
 
 ## Package Layout
 
-Single Go module. Fat root package (`tsqr/`) for the rule-authoring API, `tsqr/runner/` for orchestration, `tsqr/internal/` for implementation details. Standard rules in a separate module (`rules/`). ([package-layout.md](package-layout.md))
+Single Go module. Fat root package (`tsqr/`) for the rule-authoring API, `tsqr/runner/` for orchestration, `tsqr/cli/` for opt-in CLI scaffolding, `tsqr/internal/` for implementation details. Standard rules in a separate module (`rules/`). ([package-layout.md](package-layout.md))
 
-For the engine's internal seams — per-file context struct, the Fix-to-TextEdit pipeline, concurrency model, and extension-seam map — see [internals.md](internals.md).
+For the engine's internal seams — per-file context struct, the Fix-to-TextEdit pipeline, concurrency model, and extension-seam map — see [internals.md](internals.md). For CLI-building scaffolding (formatters, progress, `cli.Main`), see [cli.md](cli.md).
 
 ## tsgo Integration
 

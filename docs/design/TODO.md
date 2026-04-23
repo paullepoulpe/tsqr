@@ -50,7 +50,7 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Performance
 - [x] Double keyed matchers — optional NamedIdentifier / NamedPropertyAccess capability interfaces for narrow name-keyed dispatch on Identifier and PropertyAccessExpression; Pattern wraps a base type into thin outer types that implement the capability only when the root has a literal name
-- [ ] Benchmarks for understanding rule performance
+- [x] Benchmarks for understanding rule performance — framework-level observability shipped in `runner.md`. `Runner.Run` returns a `RunMetrics` value with always-on atomic counters (files / nodes / handlers fired / matches / fixes / edits / dead-imports / conflicts, plus per-rule counters) and opt-in `PhaseTimings` via `RunOptions.Profile` (per-phase wall clock + per-rule wall clock). pprof labels always emitted for clean external profiling. Counter list deliberately narrow — each measurement maps to a deferred design decision.
 
 ## Safety-web
 - [x] How to organize the code for a separate safety-web module / CLI — see `safety-web.md`. Long-run: separate repo consuming tsqr as a Go-module dep, with a single binary serving both CLI (subcommands: `check` / `fix` / `lsp` / `version`) and LSP roles. Transient during bootstrap: sibling Go module in the tsqr repo (`rules/safety_web/` plus `cmd/safety-web/`). Distribution via npm (primary, platform-specific binaries) + Go install / GitHub releases. Independent versioning with pinned tsqr dep. v1 is CLI-only, all rules always enabled — no native config file until the integration story (standalone vs ESLint plugin vs internal build) firms up.
