@@ -39,7 +39,7 @@ Topics to discuss and document. Check off as they are resolved.
 
 ## Typed rules
 - [x] Best-effort type checking and local reference resolution — WhenAvailable mode runs on every file, falls back to a single-file isolated checker on untyped files; ctx.HasFullTypes() lets rules branch on which checker they got
-- [ ] Writing tests for typed rules
+- [x] Writing tests for typed rules — txtar-based fixture format; preamble `typed` directive builds an in-memory typed program over all virtual files; `-- name --` blocks split virtual files; snapshots (`.txtar.expected` / `.txtar.diagnostics`) mirror the structure. Typed/untyped branches tested via two fixtures (no auto-run in both modes). `Always`-skip notices surface in `.diagnostics` with a `notice[rule]` tag.
 - [ ] Make safety-web rules check the types of the receiver
 
 ## Runner
