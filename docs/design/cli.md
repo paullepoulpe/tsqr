@@ -106,6 +106,8 @@ This lets tools combine tsqr's standard flags with their own additions while kee
 
 The error-log separation matters for CI: tooling can consume stdout for real results, stderr for humans, and archive the error log for post-mortem on internal failures without polluting stdout.
 
+In autosearch runs, `cli.Main` also prints one stderr warning per rule skipped due to `RequireExplicitFiles()` (from `RunMetrics.SkippedRules`; see [runner.md](runner.md) — "Skipped explicit-files-only rules").
+
 ## Exit codes
 
 - `0` — no diagnostics; no file errors; fixes (if any) applied cleanly.

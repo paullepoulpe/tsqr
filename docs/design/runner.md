@@ -31,7 +31,7 @@ type RunOptions struct {
 }
 ```
 
-In autosearch mode, the runner collects `PendingQuery`s from all `On()` registrations, groups them by concrete Go type, hands each group to its provider, and unions the returned file sets. There is no "scan all files" fallback — all matchers registered via `On()` must produce a bounded query. Over-approximation is allowed and expected; the file set is sound (every file where a rule could match is included), not minimal.
+In autosearch mode, the runner collects `PendingQuery`s from all `On()` registrations, groups them by concrete Go type, hands each group to its provider, and unions the returned file sets. There is no "scan all files" fallback. Rules whose matchers can't produce a bounded query declare `RequireExplicitFiles()` and are skipped in autosearch runs; an unboundable matcher in an undeclared rule is a fatal planning error (see [rule.md](rule.md) — "File Requirements"). Over-approximation is allowed and expected; the file set is sound (every file where a rule could match is included), not minimal.
 
 Results are streamed to the `ResultCollector` as each file is processed — the runner does not buffer all results in memory or write to disk.
 
@@ -57,6 +57,10 @@ For each processed file, the runner finds the first program whose tsconfig cover
 When an `Always` rule is skipped on a file because no tsconfig covers it, the runner emits a notice through the `ResultCollector`, one per `(file, rule)` pair. This surfaces typed-coverage gaps without failing the run. `RunOptions.SilentUntyped` suppresses these notices for workflows that don't care.
 
 The notice shape is analogous to a `Diagnostic` but tagged as a notice — runners / CLIs present them differently from real diagnostics.
+
+### Skipped explicit-files-only rules
+
+In autosearch runs, rules that declared `RequireExplicitFiles()` are skipped for the entire run ([rule.md](rule.md) — "File Requirements"). Unlike `Always`-rule skips this has no per-file granularity, so it doesn't flow through the collector: the skipped rule names are recorded on `RunMetrics.SkippedRules`, and `cli.Main` prints a one-line stderr warning per skipped rule (see [cli.md](cli.md)). Running with explicit `Files` is the way to include those rules.
 
 ## ResultCollector
 
@@ -126,6 +130,10 @@ type RunMetrics struct {
     TextEditsEmitted   int64
     DeadImportsRemoved int64
     Conflicts          int64
+
+    // Rules skipped for the whole run — RequireExplicitFiles rules in an
+    // autosearch run. Empty in explicit-Files runs.
+    SkippedRules []string
 
     // Per-rule counters
     PerRule map[string]RuleCounters
@@ -206,6 +214,7 @@ The `error` returned by `Runner.Run(opts)` is reserved for **fatal / unrecoverab
 - Malformed `RunOptions` (conflicting fields, missing required data).
 - tsconfig load failures when a typed program was requested.
 - Missing provider for a required `PendingQuery` type.
+- An `Unbounded` query from a rule that did not declare `RequireExplicitFiles()`, in an autosearch run (see [rule.md](rule.md) — "File Requirements").
 - Total inability to start (permission, invalid working directory).
 
 Everything else — file parse errors, checker failures on a single file, panics from rule callbacks or matcher `Match` methods — is **per-file recoverable**. The runner catches it at the per-file boundary, records a `FileError` on that file's `FileResult`, and continues. Parallel file processing is unaffected.
@@ -245,16 +254,18 @@ for _, ruleFunc := range runner.Rules {
 `RulePlanner` implements the `Rule` interface but only collects matchers — it ignores callbacks and does not build the kind-indexed handler map. This phase extracts:
 
 - All `PendingQuery`s from the collected matchers (for autosearch file discovery)
-- Whether any rule called `RequiresTypes()` (to determine if type-checking is needed)
+- Each rule's `RequireTypes` level (to determine if a typed program is needed)
+- Each rule's `RequireExplicitFiles` declaration (to decide skip-vs-error for `Unbounded` queries in autosearch runs)
 
 ### 2. File discovery
 
 Either use the explicit file list from `RunOptions.Files`, or run autosearch:
 
 1. Collect all `Searchable` matchers from all planners (via `On()` registrations).
-2. Call `PendingQuery()` on each and group the resulting queries by concrete Go type.
-3. For each group, resolve a provider (override → cached factory → first-use factory call) and call `provider.Execute(batch)`.
-4. Union file sets across all groups → final file list.
+2. Call `PendingQuery()` on each. For `Unbounded` queries: skip the owning rule for the run (if it declared `RequireExplicitFiles()`) or fail the run (if not).
+3. Group the remaining queries by concrete Go type.
+4. For each group, resolve a provider (override → cached factory → first-use factory call) and call `provider.Execute(batch)`.
+5. Union file sets across all groups → final file list.
 
 File scoping is a sound over-approximation: every file where a rule might match is included, possibly more. See [file-scoping.md](file-scoping.md) for the full model, including `PendingQuery`, providers, shared query types (`TextQuery`), and how `Pattern` composes its children's queries.
 
@@ -369,4 +380,4 @@ func Pattern(pat string, matchers ...Matcher) TopLevelMatcher {
 On(m TopLevelMatcher, fn func(ctx *RuleContext))
 ```
 
-Matchers that cannot express a file-scoping query are intentionally disallowed in `On()`. This keeps the autosearch model sound — every registered handler contributes to narrowing the file set.
+Matchers with nothing to search for still implement `Searchable` — they return the `Unbounded` sentinel from `PendingQuery()` rather than being unrepresentable. Whether `Unbounded` is acceptable is the owning rule's call via `RequireExplicitFiles()`; see [rule.md](rule.md) — "File Requirements" and [file-scoping.md](file-scoping.md).

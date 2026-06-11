@@ -9,7 +9,7 @@ Performance assumption: even coarse queries return orders of magnitude fewer fil
 
 ## Invariants
 
-- In autosearch mode, every matcher registered via `On()` must produce *some* bounded query. There is no "scan all files" fallback — any matcher that cannot narrow the file set (however loosely) is rejected at startup. (With an explicit `Files` list, queries are not consulted and unboundable matchers are permitted.)
+- In autosearch mode, every matcher registered via `On()` must produce *some* bounded query — there is no "scan all files" fallback. An unboundable matcher is a fatal planning-phase error, unless its rule declares `RequireExplicitFiles()` (see [rule.md](rule.md) — "File Requirements"), in which case the whole rule is skipped for the run, with a warning. (With an explicit `Files` list, queries are not consulted and unboundable matchers run normally.)
 - Over-approximation is always sound. Tight queries are a performance optimization; coarse queries are correct.
 
 ## Searchable
@@ -33,6 +33,8 @@ type PendingQuery interface {
     // Marker — no methods the engine calls directly.
 }
 ```
+
+One value is special: **`tsqr.Unbounded`**, a distinguished `PendingQuery` meaning "no bounded query exists for this matcher". Matchers that cannot scope (e.g., a `Pattern` with no narrowing information) return it from `PendingQuery()` rather than failing at construction. The consequence is decided at planning time by the owning rule's file requirement — see [rule.md](rule.md) — "File Requirements" and "Pattern with no narrowing information" below. `Unbounded` is never passed to a provider.
 
 Queries are **executed by providers**, not by the queries themselves. Each concrete `PendingQuery` Go type is associated with exactly one provider instance per run:
 
@@ -115,17 +117,25 @@ Consequence: queries contained inside a `Pattern` are not batched with queries o
 
 ### Pattern with no narrowing information
 
-A pattern with no literal identifiers and no `Searchable` children — e.g., `Pattern("%e", cap)` with a plain `Capture` — has no way to produce a bounded query. In autosearch mode this is a **startup error**. Such patterns are almost always mistakes (matching any expression in any file is pathological); forcing rule authors to narrow their patterns is the right default. With an explicit `Files` list these patterns run normally — the caller has already bounded the file set.
+A pattern with no literal identifiers and no `Searchable` children — e.g., `Pattern("%e", cap)` with a plain `Capture` — has no way to produce a bounded query. Construction still succeeds; the pattern's `PendingQuery()` returns the `Unbounded` sentinel, and the consequence is decided when a query is actually needed:
+
+- **Explicit `Files` run** — queries are never consulted; the pattern runs normally.
+- **Autosearch run, rule declares `RequireExplicitFiles()`** — the whole rule is skipped for the run, with a warning ([rule.md](rule.md) — "File Requirements").
+- **Autosearch run, rule undeclared** — fatal planning-phase error. Such patterns are almost always mistakes (matching any expression in any file is pathological); forcing the author to either narrow the pattern or declare the requirement is the right default.
 
 ## Engine Pipeline
 
 ```
-1. Planning: call RuleFuncs with RulePlanners; collect TopLevelMatchers registered via On().
+1. Planning: call RuleFuncs with RulePlanners; collect TopLevelMatchers registered
+   via On() and each rule's file requirement.
 2. Collect queries: call Searchable.PendingQuery() on each registered matcher.
-3. Group by concrete Go type of PendingQuery.
-4. Per group: resolve provider (override → cached factory result → first-use factory call); call provider.Execute(batch).
-5. Union file sets across all groups → final file list.
-6. Reject at step 4 if any query type has no registered provider or factory.
+3. Handle Unbounded queries: skip the owning rule for the run (if it declared
+   RequireExplicitFiles) or abort with a fatal planning error (if not).
+4. Group remaining queries by concrete Go type of PendingQuery.
+5. Per group: resolve provider (override → cached factory result → first-use factory call);
+   call provider.Execute(batch).
+6. Union file sets across all groups → final file list.
+7. Reject at step 5 if any query type has no registered provider or factory.
 ```
 
 The engine treats every `PendingQuery` as opaque data: it groups, dispatches to providers, and unions results. It does not know about AND/OR composition, intersection, or individual query semantics.

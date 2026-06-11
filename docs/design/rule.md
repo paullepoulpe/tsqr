@@ -8,6 +8,7 @@
 type Rule interface {
     On(m TopLevelMatcher, fn func(ctx *RuleContext))
     RequireTypes(req TypeRequirement)
+    RequireExplicitFiles()
     SetName(name string)
     SetDescription(desc string)
 }
@@ -65,6 +66,7 @@ func NoFloatingPromises(r tsqr.Rule) {
     r.SetName("no-floating-promises")
     r.SetDescription("Disallow unhandled promises")
     r.RequireTypes(tsqr.Always)
+    r.RequireExplicitFiles() // Pattern("%e", ...) has no bounded query; see "File Requirements"
 
     expr := &tsqr.Capture{}
 
@@ -77,7 +79,7 @@ func NoFloatingPromises(r tsqr.Rule) {
 }
 ```
 
-(Note: `Pattern("%e", expr)` has no narrowing information, so this rule only runs with an explicit file list — autosearch rejects it at startup; see [file-scoping.md](file-scoping.md).)
+(Note: `Pattern("%e", expr)` has no narrowing information, so this rule declares `RequireExplicitFiles()` — it runs only with an explicit file list and is skipped in autosearch runs. See "File Requirements" below.)
 
 ### Runner behavior
 
@@ -90,6 +92,25 @@ Per file, each rule is dispatched according to its declared requirement:
 - `Always` — runs only on typed files. Skipped silently on untyped files.
 
 `ctx.TypeChecker()` is never nil. This lets engine internals (scope resolution for import references, `EnsureImport` collision detection) rely on a checker uniformly without branching on rule configuration.
+
+## File Requirements
+
+Some rules cannot bound the set of files they apply to — their matchers contain no literal text or import to search for (e.g., "every expression, type-checked"). Such rules declare it:
+
+```go
+// Rule interface method
+RequireExplicitFiles()
+```
+
+Like `RequireTypes`, the declaration is inspected during the planning phase. It separates intent from accident:
+
+- **Explicit `Files` run** — no effect; the rule runs normally. Queries are never consulted in this mode.
+- **Autosearch run, rule declared** — the rule is skipped for the entire run. The runner records the rule name in `RunMetrics.SkippedRules` and CLIs surface a one-line warning (see [runner.md](runner.md) — "Skipped explicit-files-only rules"). All other rules run normally.
+- **Autosearch run, rule *not* declared but registering an unboundable matcher** — fatal planning-phase error: `rule "no-floating-promises": Pattern("%e") produces no bounded query; narrow the pattern or declare RequireExplicitFiles()`. An unboundable matcher is usually a mistake, so the error stays the default — the declaration is how an author says "not a mistake."
+
+Skipping is all-or-nothing per rule. An unboundable handler cannot soundly run on autosearch-discovered files — they are a subset of the files where it might match, violating the soundness property in [file-scoping.md](file-scoping.md) — and partial execution of a rule's handlers would be harder to reason about than a whole-rule skip ("rule X ran or didn't" is the unit users, notices, and exemptions reason about). A rule mixing boundable and unboundable handlers that wants the boundable ones to participate in autosearch should split into two rules.
+
+`RequireExplicitFiles` is orthogonal to `RequireTypes`: one constrains which *runs* the rule participates in, the other which *files* it fires on within a run.
 
 ## RuleContext
 
