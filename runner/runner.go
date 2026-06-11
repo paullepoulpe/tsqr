@@ -3,14 +3,17 @@ package runner
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/microsoft/typescript-go/shim/ast"
+	"github.com/microsoft/typescript-go/shim/checker"
 	"github.com/microsoft/typescript-go/shim/core"
 	"github.com/microsoft/typescript-go/shim/parser"
 	"github.com/paullepoulpe/tsqr"
 	"github.com/paullepoulpe/tsqr/internal"
+	"github.com/paullepoulpe/tsqr/internal/program"
 )
 
 // Runner executes rules against files.
@@ -21,7 +24,10 @@ type Runner struct {
 
 // RunOptions configures a run.
 type RunOptions struct {
-	Files []string // Explicit file list
+	Files   []string // Explicit file list
+	Typed   bool     // Attempt to build a typed program for type-aware rules
+	RootDir string   // Base directory for the synthesized tsconfig (typed mode)
+	Libs    []string // Override default lib set (typed mode)
 }
 
 // Run executes all rules against the specified files.
@@ -30,15 +36,36 @@ func (r *Runner) Run(opts RunOptions) error {
 		return fmt.Errorf("no files specified")
 	}
 
-	// Planning phase: check if any rule requires types
+	// Planning phase: determine whether any rule benefits from types.
+	needsTypes := false
 	for _, ruleFunc := range r.Rules {
 		planner := &tsqr.RulePlanner{}
 		ruleFunc(planner)
+		if planner.NeedsTypes() {
+			needsTypes = true
+		}
 	}
 
-	// Process each file
+	// Build a typed program when requested and useful.
+	var prog *program.Program
+	if opts.Typed && needsTypes {
+		abs := make([]string, 0, len(opts.Files))
+		for _, f := range opts.Files {
+			if a, err := filepath.Abs(f); err == nil {
+				abs = append(abs, a)
+			} else {
+				abs = append(abs, f)
+			}
+		}
+		prog = program.New(program.Options{RootDir: opts.RootDir, Files: abs, Libs: opts.Libs})
+		if prog != nil {
+			defer prog.Close()
+		}
+	}
+
+	// Process each file.
 	for _, filePath := range opts.Files {
-		if err := r.processFile(filePath); err != nil {
+		if err := r.processFile(filePath, prog); err != nil {
 			return fmt.Errorf("processing %s: %w", filePath, err)
 		}
 	}
@@ -46,32 +73,52 @@ func (r *Runner) Run(opts RunOptions) error {
 	return nil
 }
 
-func (r *Runner) processFile(filePath string) error {
-	// Read file
-	content, err := os.ReadFile(filePath)
-	if err != nil {
-		return err
-	}
-	source := string(content)
+func (r *Runner) processFile(filePath string, prog *program.Program) error {
+	var sf *ast.SourceFile
+	var chk *checker.Checker
+	var source string
 
-	// Determine script kind from extension
-	scriptKind := core.GetScriptKindFromFileName(filePath)
-	if scriptKind == core.ScriptKindUnknown {
-		scriptKind = core.ScriptKindTS
+	// Prefer the typed program's parsed SourceFile so the checker can resolve
+	// types on the exact nodes we match.
+	if prog != nil {
+		if abs, err := filepath.Abs(filePath); err == nil {
+			if psf := prog.SourceFile(abs); psf != nil {
+				sf = psf
+				chk = prog.Checker()
+				source = psf.Text()
+			}
+		}
 	}
 
-	// Parse
-	parseOpts := ast.SourceFileParseOptions{
-		FileName: filePath,
+	// Untyped fallback: parse the file standalone.
+	if sf == nil {
+		content, err := os.ReadFile(filePath)
+		if err != nil {
+			return err
+		}
+		source = string(content)
+
+		scriptKind := core.GetScriptKindFromFileName(filePath)
+		if scriptKind == core.ScriptKindUnknown {
+			scriptKind = core.ScriptKindTS
+		}
+		parseOpts := ast.SourceFileParseOptions{
+			FileName: filePath,
+		}
+		sf = parser.ParseSourceFile(parseOpts, source, scriptKind)
+		ast.SetParentInChildren(sf.AsNode())
 	}
-	sf := parser.ParseSourceFile(parseOpts, source, scriptKind)
-	ast.SetParentInChildren(sf.AsNode())
 
 	// Build import map
 	importMap := internal.BuildImportMap(sf)
 
-	// Build context
-	matchCtx := tsqr.NewMatchContext(sf, importMap)
+	// Build context (typed when a checker is available for this file).
+	var matchCtx *tsqr.MatchContext
+	if chk != nil {
+		matchCtx = tsqr.NewTypedMatchContext(sf, importMap, chk)
+	} else {
+		matchCtx = tsqr.NewMatchContext(sf, importMap)
+	}
 
 	// Set up all rules and build combined handler map
 	combinedHandlers := make(map[ast.Kind][]struct {

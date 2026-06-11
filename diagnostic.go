@@ -7,11 +7,20 @@ import (
 
 // Diagnostic represents a reported issue.
 type Diagnostic struct {
-	File    string
-	Pos     int
-	End     int
-	Message string
-	Rule    string
+	File          string
+	Pos           int
+	End           int
+	Message       string
+	Rule          string
+	LowConfidence bool // true when the rule fired without full type information
+}
+
+// Severity returns "warning" for low-confidence diagnostics, "error" otherwise.
+func (d *Diagnostic) Severity() string {
+	if d.LowConfidence {
+		return "warning"
+	}
+	return "error"
 }
 
 // Format formats the diagnostic for display, including the source line and caret underline.
@@ -20,7 +29,7 @@ func (d *Diagnostic) Format(source string) string {
 	line, col := posToLineCol(source, d.Pos)
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s:%d:%d: error[%s]: %s\n", d.File, line, col, d.Rule, d.Message)
+	fmt.Fprintf(&b, "%s:%d:%d: %s[%s]: %s\n", d.File, line, col, d.Severity(), d.Rule, d.Message)
 
 	// Find the source line
 	lineStart := 0

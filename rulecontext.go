@@ -2,6 +2,7 @@ package tsqr
 
 import (
 	"github.com/microsoft/typescript-go/shim/ast"
+	"github.com/microsoft/typescript-go/shim/checker"
 	"github.com/paullepoulpe/tsqr/internal"
 )
 
@@ -38,20 +39,43 @@ func (ctx *RuleContext) SourceFile() *ast.SourceFile {
 	return ctx.sourceFile
 }
 
-// TypeChecker returns the type checker, or nil if no rule requires types.
-func (ctx *RuleContext) TypeChecker() interface{} {
-	// Stub — will be replaced with actual checker type when typed rules are implemented
-	return nil
+// TypeChecker returns the full-program checker for this file, or nil in
+// pattern-only mode. Type-aware matchers query it during Match.
+func (ctx *RuleContext) TypeChecker() *checker.Checker {
+	if ctx.matchCtx == nil {
+		return nil
+	}
+	return ctx.matchCtx.TypeChecker()
 }
 
-// Report emits a diagnostic anchored to the given node.
+// HasFullTypes reports whether a full-program type checker is available for
+// this file. In pattern-only mode (no tsconfig / no typed program) it is
+// always false, and type-dependent rules degrade to pattern matching and
+// report low confidence.
+func (ctx *RuleContext) HasFullTypes() bool {
+	return ctx.matchCtx != nil && ctx.matchCtx.HasFullTypes()
+}
+
+// Report emits a high-confidence diagnostic anchored to the given node.
 func (ctx *RuleContext) Report(node *ast.Node, message string) {
+	ctx.report(node, message, false)
+}
+
+// ReportLowConfidence emits a low-confidence diagnostic: the rule fired
+// without enough information (typically type information) to be certain.
+// Low-confidence diagnostics render as warnings and are never auto-fixed.
+func (ctx *RuleContext) ReportLowConfidence(node *ast.Node, message string) {
+	ctx.report(node, message, true)
+}
+
+func (ctx *RuleContext) report(node *ast.Node, message string, lowConfidence bool) {
 	ctx.diagnostics = append(ctx.diagnostics, Diagnostic{
-		File:    ctx.sourceFile.FileName(),
-		Pos:     node.Pos(),
-		End:     node.End(),
-		Message: message,
-		Rule:    ctx.ruleName,
+		File:          ctx.sourceFile.FileName(),
+		Pos:           node.Pos(),
+		End:           node.End(),
+		Message:       message,
+		Rule:          ctx.ruleName,
+		LowConfidence: lowConfidence,
 	})
 }
 

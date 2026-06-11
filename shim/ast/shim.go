@@ -114,6 +114,12 @@ type ModifierList = ast.ModifierList
 type Symbol = ast.Symbol
 type SymbolFlags = ast.SymbolFlags
 
+const (
+	SymbolFlagsValue     = ast.SymbolFlagsValue
+	SymbolFlagsType      = ast.SymbolFlagsType
+	SymbolFlagsNamespace = ast.SymbolFlagsNamespace
+)
+
 // Diagnostics
 type Diagnostic = ast.Diagnostic
 // DiagnosticCategory may not exist in this tsgo version

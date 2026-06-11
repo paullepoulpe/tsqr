@@ -2,6 +2,7 @@ package tsqr
 
 import (
 	"github.com/microsoft/typescript-go/shim/ast"
+	"github.com/microsoft/typescript-go/shim/checker"
 	"github.com/paullepoulpe/tsqr/internal"
 )
 
@@ -50,15 +51,27 @@ type ImportEntry = internal.ImportEntry
 
 // MatchContext provides read-only per-file state during matching.
 type MatchContext struct {
-	importMap  *ImportMap
-	sourceFile *ast.SourceFile
+	importMap    *ImportMap
+	sourceFile   *ast.SourceFile
+	checker      *checker.Checker
+	hasFullTypes bool
 }
 
-// NewMatchContext creates a MatchContext (used by runner and tests).
+// NewMatchContext creates an untyped MatchContext (pattern-only).
 func NewMatchContext(sf *ast.SourceFile, importMap *ImportMap) *MatchContext {
 	return &MatchContext{
 		sourceFile: sf,
 		importMap:  importMap,
+	}
+}
+
+// NewTypedMatchContext creates a MatchContext backed by a full-program checker.
+func NewTypedMatchContext(sf *ast.SourceFile, importMap *ImportMap, chk *checker.Checker) *MatchContext {
+	return &MatchContext{
+		sourceFile:   sf,
+		importMap:    importMap,
+		checker:      chk,
+		hasFullTypes: chk != nil,
 	}
 }
 
@@ -70,6 +83,16 @@ func (ctx *MatchContext) Imports() *ImportMap {
 // SourceFile returns the source file being processed.
 func (ctx *MatchContext) SourceFile() *ast.SourceFile {
 	return ctx.sourceFile
+}
+
+// TypeChecker returns the full-program checker, or nil in pattern-only mode.
+func (ctx *MatchContext) TypeChecker() *checker.Checker {
+	return ctx.checker
+}
+
+// HasFullTypes reports whether a full-program checker is available.
+func (ctx *MatchContext) HasFullTypes() bool {
+	return ctx.hasFullTypes
 }
 
 // ReplacementContext provides per-file state during code generation.
