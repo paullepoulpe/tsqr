@@ -27,6 +27,7 @@ func Multi(collectors ...runner.ResultCollector) runner.ResultCollector
 - `Multi` composes collectors; each `OnFileResult` is forwarded to every child.
 - All formatters are thread-safe (required by `ResultCollector`'s contract; see [runner.md](runner.md)).
 - The JSON schema is stable and versioned — machine-consumed output is a public contract.
+- Confidence renders uniformly: low-confidence diagnostics print as `warning[rule]` in `text`, carry `"lowConfidence": true` in `json`, and map to `level: "warning"` in `sarif`. High-confidence diagnostics are errors.
 
 ### 2. Progress reporting
 
@@ -81,6 +82,7 @@ func main() {
 | `--tsconfig PATH` (repeatable) | Forwarded to `runner.RunOptions.TsconfigPaths`. |
 | `--format FORMAT` | `text` (default), `json`, `sarif`. |
 | `--silent-untyped` | Suppress `Always`-rule skip notices. |
+| `--ignore-low-confidence` | Drop low-confidence diagnostics from output and exit-code computation. |
 | `--error-log PATH` | Redirect `FileError` entries to a file instead of stderr. |
 | `--fix` | Apply canonical fixes in place (for lint-style CLIs that don't use subcommands). |
 | `--no-progress` | Disable the progress bar even when stderr is a TTY. |
@@ -111,7 +113,7 @@ In autosearch runs, `cli.Main` also prints one stderr warning per rule skipped d
 ## Exit codes
 
 - `0` — no diagnostics; no file errors; fixes (if any) applied cleanly.
-- `1` — diagnostics found, or unapplied conflicts in `--fix` mode.
+- `1` — diagnostics found (low-confidence ones count unless `--ignore-low-confidence` is set), or unapplied conflicts in `--fix` mode.
 - `2` — internal failure (bad flags, unloadable tsconfig, etc.). Matches `Runner.Run`'s "fatal setup conditions" error.
 
 ## Scope for v1

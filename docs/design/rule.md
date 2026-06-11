@@ -131,6 +131,10 @@ func (ctx *RuleContext) Apply(fix Fix)
 // Diagnostics — emit a diagnostic; optionally attach a canonical fix and/or suggestions
 func (ctx *RuleContext) Report(node *ast.Node, message string, fix Fix, suggestions ...Suggestion)
 
+// Low-confidence variant — same as Report, but the diagnostic is marked low
+// confidence and cannot carry a canonical fix (suggestions only).
+func (ctx *RuleContext) ReportLowConfidence(node *ast.Node, message string, suggestions ...Suggestion)
+
 type Suggestion struct {
     Label string
     Fix   Fix
@@ -143,10 +147,11 @@ type Suggestion struct {
 - **`HasFullTypes()`** — true when `TypeChecker()` is a full program checker for this file; false when it's an isolated single-file checker. Used by `WhenAvailable` rules to decide whether to run the type-dependent path or degrade.
 - **`Apply(fix)`** — apply a `Fix` without emitting a diagnostic. Used by pure codemod rules.
 - **`Report(node, message, fix, suggestions...)`** — emit a diagnostic anchored to `node`. Pass `nil` for `fix` if the diagnostic has no canonical fix. Suggestions are optional variadic alternatives, each labeled.
+- **`ReportLowConfidence(node, message, suggestions...)`** — like `Report`, but the diagnostic carries **low confidence**: the rule fired without enough information to be sure, typically a type-aware rule running on a degraded checker (see `HasFullTypes()`). Low-confidence diagnostics render as warnings, can be filtered by consumers (`--ignore-low-confidence`), and **cannot carry a canonical fix** — a rewrite whose applicability can't be proven must not be auto-applied, so the signature only admits suggestions. Confidence is per-diagnostic, not per-rule: the same rule reports high confidence on typed files and low confidence on untyped ones.
 
 `Fix` is an interface value constructed from free-standing factories (`tsqr.Replace`, `tsqr.InsertBefore`, `tsqr.InsertAfter`) and composed with `tsqr.Combine` or the `Fix.And` method; see [replacement.md](replacement.md). Constructing a `Fix` does nothing by itself — submission happens via `ctx.Apply(fix)` or the `fix` argument of `ctx.Report`.
 
-The canonical fix is applied in `--fix` / apply mode. Suggestions are surfaced as LSP code actions only and not applied automatically. A single `Report` can carry both a canonical fix and multiple suggestions.
+The canonical fix is applied in `--fix` / apply mode. Suggestions are surfaced as LSP code actions only and not applied automatically. A single `Report` can carry both a canonical fix and multiple suggestions. Low-confidence diagnostics never carry a canonical fix — `ReportLowConfidence` doesn't accept one.
 
 All node-accepting functions accept any node in the file — not just `ctx.Node()`. Edits can target captured child nodes just as naturally.
 

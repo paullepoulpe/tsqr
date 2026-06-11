@@ -78,10 +78,11 @@ type FileResult struct {
 }
 
 type Diagnostic struct {
-    File    string
-    Node    *ast.Node
-    Message string
-    Rule    string
+    File          string
+    Node          *ast.Node
+    Message       string
+    Rule          string
+    LowConfidence bool // set via ctx.ReportLowConfidence; rendered as a warning (see cli.md, testing.md)
 }
 
 type FileError struct {

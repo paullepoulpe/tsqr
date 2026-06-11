@@ -78,6 +78,8 @@ type VariadicMatcher interface {
 
 Only the **last** `%e`/`%s` position can be variadic. A `VariadicMatcher` at any other position is an error.
 
+A trailing variadic position matches **zero or more** remaining siblings — `Pattern("foo(%e)", rest)` with a `CaptureVariadic` also matches `foo()`, binding an empty slice. To require at least one node, put a plain capture before the variadic (`Pattern("foo(%e, %e)", first, rest)`).
+
 ## Structural Matching
 
 When `Pattern.Match(node)` is called, the pattern AST and the candidate subtree are compared recursively. The contract, per pattern/candidate node pair:
@@ -88,6 +90,8 @@ When `Pattern.Match(node)` is called, the pattern AST and the candidate subtree 
 4. **Children.** Recurse pairwise over the kind's child slots. Node lists match element-wise with equal lengths (except a trailing `VariadicMatcher` — see above). A `nil` child matches only a `nil` child.
 
 A match succeeds only if the entire structure matches and all positional matchers return true. Trivia — comments and whitespace — never participates in matching.
+
+**Patterns match exactly what they spell.** A pattern written with `.` does not match `?.`; `=` does not match `+=`. There are no implicit equivalences — what you read in the pattern string is what fires. Covering equivalent forms of a sink is done by registering one pattern per form, typically via an expansion helper that writes the variants out mechanically (see [safety-web.md](safety-web.md) — "Pattern-expansion helpers").
 
 **Coverage status (v1).** The implementation specializes the common expression/statement kinds and falls back to generic positional child comparison for the long tail of tsgo's 400+ kinds. The generic fallback can over-match for kinds whose significant data is not stored as children (e.g., flags or tokens); kinds found to matter are promoted to explicit handling. The contract above is the spec; the fallback's gaps are tracked as an implementation gap, not a semantics change.
 

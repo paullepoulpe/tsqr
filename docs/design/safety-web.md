@@ -93,6 +93,49 @@ func (c *CouldBe) resolveTarget(tc Checker, sf *ast.SourceFile) Type {
 
 **Memoization**: `CouldBe` caches the resolved `Type` per checker pointer (`map[Checker]Type` behind a mutex). Re-matches on the same file hit the cache; a new file with a new checker re-resolves. Skip caching for v1 unless `RunMetrics.Profile` reveals it matters.
 
+### The `GlobalRef` matcher
+
+Global-API bans (`eval`, `Function`, `Worker`, `setTimeout`, …) must match references to the *global*, not just the name. A bare `Pattern("eval(%e)")` both over-matches (a locally declared `eval` function) and under-matches (`window.eval(x)`, `globalThis.eval(x)`). `safety-web/internal/sw` ships a matcher that applies `Import`'s treatment of reference forms to globals:
+
+```go
+type GlobalRef struct {
+    Name string // e.g. "eval", "Worker", "setTimeout"
+}
+```
+
+`GlobalRef` matches:
+
+- a bare identifier `Name` whose symbol scope-resolves to a global / ambient declaration — file-local shadows don't fire;
+- a property access `<base>.Name` where `<base>` is `window`, `globalThis`, or `self` and itself resolves globally.
+
+It implements `NamedIdentifier` / `NamedPropertyAccess` (dispatch keyed on `Name`) and produces `TextQuery{Substrings: [Name]}` for file scoping. On degraded checkers, single-file scope resolution still works (local declarations are visible to the isolated checker); when resolution is inconclusive the matcher matches — the same conservative degradation as `CouldBe`.
+
+Used as the callee matcher in a pattern: `tsqr.Pattern("%e(%e)", &sw.GlobalRef{Name: "eval"}, args)`.
+
+### Pattern-expansion helpers
+
+Patterns match exactly what they spell — `?.` is significant, and `=` / `+=` / `||=` are distinct operators (see [pattern-dsl.md](pattern-dsl.md) — "Structural Matching"). Sink rules, however, must cover every equivalent form: `doc.write(x)`, `doc?.write(x)`, `el.innerHTML += x`, and `el.innerHTML ||= x` all reach the same sink. Rather than making one pattern silently match several shapes, `sw` ships helpers that register the explicit variants:
+
+```go
+// Registers fn for every chain form of the call:
+//   %e.<name>(%e)   %e?.<name>(%e)   %e.<name>?.(%e)   %e?.<name>?.(%e)
+func OnPropertyCall(r tsqr.Rule, name string, recv, args tsqr.Matcher, fn func(*tsqr.RuleContext))
+
+// Registers fn for every assignment form that can write a string:
+//   %e.<name> = %e    += %e    ||= %e    &&= %e    ??= %e
+func OnPropertyWrite(r tsqr.Rule, name string, recv, value tsqr.Matcher, fn func(*tsqr.RuleContext))
+```
+
+Every variant is a real, individually-written pattern under the hood — the helpers are mechanical expansion, not a change to matching semantics. Sharing the same `recv` / `value` captures across all registered variants is sound per [matcher.md](matcher.md) — "Binding contract": each successful match rebinds, and the callback reads only what its own pattern bound.
+
+Rule bodies stay one declaration per sink:
+
+```go
+receiver := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Element"}}
+value := &tsqr.Capture{}
+sw.OnPropertyWrite(r, "innerHTML", receiver, value, func(ctx *tsqr.RuleContext) { ... })
+```
+
 ### Rule shape
 
 Rules combine `Capture.Constraint` (see [matcher.md](matcher.md)) with `CouldBe` to express "capture this receiver, but only if it could be an `Element`":
@@ -120,12 +163,26 @@ func BanInnerHTMLAssignments(r tsqr.Rule) {
 
 ### Type requirement convention
 
-All safety-web rules that use a type check declare `RequireTypes(tsqr.WhenAvailable)`. This ensures:
+All safety-web rules that use a type check declare `RequireTypes(tsqr.WhenAvailable)` and report **confidence** according to which checker they got:
 
-- On typed files: full-program checker resolves DOM types, `CouldBe` enforces the banned-receiver-type condition precisely.
-- On untyped files: isolated checker returns `any` for cross-file types, `CouldBe` degrades to match, rule fires by pattern alone (higher FP rate, but still useful in LSP / ad-hoc scenarios).
+- On typed files: full-program checker resolves DOM types, `CouldBe` enforces the banned-receiver-type condition precisely. Findings go through `ctx.Report` — high confidence, eligible to carry a canonical fix.
+- On untyped files: isolated checker returns `any` for cross-file types, `CouldBe` degrades to match, and the rule fires by pattern alone. Findings go through `ctx.ReportLowConfidence` — rendered as warnings, never auto-fixed, filterable via `--ignore-low-confidence`.
 
-Rules with no type dependency (e.g., `ban-eval-calls`, `ban-function-calls` on the literal `Function` constructor) use `RequireTypes(tsqr.Never)` and run everywhere without any checker involvement.
+Skipping degraded files entirely (`RequireTypes(Always)`) was considered for the noisy sinks and rejected: a finding on an untyped file is still a finding — the right response is to lower its confidence, not to hide it.
+
+Confidence matters most for sinks whose property names are generic — `.src` (every image), `.write` (every stream), `.register` (every router), `.appendChild`, `.data`, `.text` / `.textContent`. Pattern-only matches on those names are mostly false positives, and one of them (`ban-script-content-assignments` on `.textContent`) would otherwise flag the very rewrite the innerHTML fixer produces. As low-confidence warnings they stay visible without polluting the error stream, and typed runs (`--tsconfig`) eliminate them entirely.
+
+Rules with no type dependency (e.g., `ban-eval-calls`, `ban-function-calls` on the literal `Function` constructor) use `RequireTypes(tsqr.Never)`, run everywhere without checker involvement, and always report high confidence.
+
+The per-sink fix helpers encapsulate the branch so rule bodies stay one-liners:
+
+```go
+if ctx.HasFullTypes() {
+    ctx.Report(ctx.Node(), msg, fix, suggestions...)
+} else {
+    ctx.ReportLowConfidence(ctx.Node(), msg, suggestions...)
+}
+```
 
 ### Shim additions
 
@@ -251,6 +308,15 @@ func BanInnerHTMLAssignments(r tsqr.Rule) {
 
 Similar per-sink helpers exist for `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `script.src`, etc. — each encapsulates the rewrite conventions for its sink.
 
+## Scope non-goals
+
+Inherited from upstream (tsec) and kept deliberately out of scope:
+
+- **Navigation sinks** — `location.href = "javascript:…"`, `window.open(url)`, anchor `href` assignments. Outside Trusted Types' coverage; a different mitigation story.
+- **Element-access bypasses** — `el["innerHTML"] = x`, `window["setTimeout"](s, 0)`. These defeat upstream too; chasing them seriously would need element-access pattern forms plus constant propagation.
+
+Either can become rules later without changing any existing rule.
+
 ## CLI shape
 
 The CLI is **subcommand-based** — each mode has its own verb, flags, and help text. LSP is its own subcommand rather than a flag because it's a completely different protocol (JSON-RPC over stdio, not a human-facing mode).
@@ -276,11 +342,12 @@ A `safety-web init` subcommand that scaffolds a config file is plausible but def
 | `--format FORMAT` | Output format for diagnostics: `text` (default, human-readable), `json`, `sarif`. | `check`, `fix` (fix uses `text` unless overridden) |
 | `--silent-untyped` | Suppress `Always`-rule skip notices (per [runner.md](runner.md)). | `check`, `fix` |
 | `--exemptions PATH` | Exemption file; see "Suppression: the exemption file" below. | `check`, `fix`, `lsp` |
+| `--ignore-low-confidence` | Drop low-confidence diagnostics from output and exit-code computation (see "Type requirement convention"). | `check`, `fix`, `lsp` |
 
 ### Exit codes
 
 - `0` — no diagnostics, or fixes applied successfully.
-- `1` — diagnostics found (`check`); unapplied conflicts or unrecoverable fix failures (`fix`).
+- `1` — diagnostics found (`check`; low-confidence findings count unless `--ignore-low-confidence` is set); unapplied conflicts or unrecoverable fix failures (`fix`).
 - `2` — internal error (bad flags, unloadable tsconfig, etc.). Matches the runner's "fatal setup conditions" return from `Runner.Run`.
 
 ### File selection

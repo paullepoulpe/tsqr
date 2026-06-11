@@ -86,9 +86,11 @@ main.ts:2:1: error[migrate-logger]: Use newLogger instead.
 
 Format: `virtual-file:line:col: error[rule-name]: message`, followed by the source line and a caret underline spanning the reported node.
 
+Low-confidence diagnostics (from `ctx.ReportLowConfidence` — see [rule.md](rule.md)) use a `warning[rule-name]` tag instead of `error[rule-name]`, so a `WhenAvailable` rule's typed (error) and untyped (warning) branches can each be asserted in fixtures.
+
 Skip-notices (from `Always` rules on untyped files — see [runner.md](runner.md)) appear in `.diagnostics` with a `notice[rule-name]` tag instead of `error[rule-name]`. This lets untyped fixtures assert on the skip behavior.
 
-There is no severity distinction for real diagnostics — all are errors.
+There is no user-configurable severity for diagnostics — the error/warning split is exactly the high/low confidence distinction, decided by the rule at report time.
 
 ### Testing typed rules
 
