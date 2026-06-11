@@ -10,6 +10,8 @@ This doc covers how safety-web's code and releases are organized. For safety-web
 
 Safety-web lives in its own repository, consuming tsqr as a normal Go-module dependency. The split reflects the different audiences (tsqr: rule authors building custom rules; safety-web: application teams running a curated rule set), enables independent release cadences, and avoids coupling tsqr's framework versioning to safety-web's application versioning.
 
+Like every external tsqr consumer, safety-web's `go.mod` carries the documented shim `replace` block mapping the `microsoft/typescript-go/shim/*` paths to tsqr's tagged nested shim modules — see [tsgo-integration.md](tsgo-integration.md) — "Distribution to consumers".
+
 ```
 safety-web/                              # separate repository
 ├── go.mod                               # module github.com/.../safety-web; requires tsqr
@@ -270,9 +272,10 @@ A `safety-web init` subcommand that scaffolds a config file is plausible but def
 
 | Flag | Meaning | Applies to |
 |---|---|---|
-| `--tsconfig PATH` (repeatable) | Typed program(s) to load. Forwarded to `runner.RunOptions.TsconfigPaths`. | `check`, `fix` |
+| `--tsconfig PATH` (repeatable) | Typed program(s) to load. Forwarded to `runner.RunOptions.TsconfigPaths`. | `check`, `fix`, `lsp` |
 | `--format FORMAT` | Output format for diagnostics: `text` (default, human-readable), `json`, `sarif`. | `check`, `fix` (fix uses `text` unless overridden) |
 | `--silent-untyped` | Suppress `Always`-rule skip notices (per [runner.md](runner.md)). | `check`, `fix` |
+| `--exemptions PATH` | Exemption file; see "Suppression: the exemption file" below. | `check`, `fix`, `lsp` |
 
 ### Exit codes
 
@@ -286,11 +289,39 @@ Positional arguments are explicit file paths. At least one is required in v1 —
 
 ### Rules enabled in v1
 
-**All safety-web rules are always enabled in v1.** There is no flag or config entry to disable individual rules. This keeps the CLI surface minimal while the integration story is being worked out.
+**All safety-web rules are always enabled in v1.** There is no flag or config entry to disable individual rules. This keeps the CLI surface minimal while the integration story is being worked out. The escape valve for legitimate, can't-fix-now violations is the exemption file — per (rule, path), not per-rule globally — described next.
+
+### Suppression: the exemption file
+
+There are **no inline suppression comments** (`// safety-web-disable`-style) — deliberately. Inline disables make exemptions drive-by: they live next to the violation, accumulate invisibly, and are reviewed (if at all) by whoever happens to touch that file. Safety-web follows the tsetse-conformance model instead: exemptions are **centralized in a checked-in file** that security owners can gate via `CODEOWNERS`, making every exemption a visible, reviewable artifact with a paper trail.
+
+`--exemptions PATH` points at a JSON file mapping rule names to path patterns:
+
+```json
+{
+  "ban-innerhtml-assignments": [
+    "src/legacy/editor/**",
+    "src/widgets/chart.ts"
+  ],
+  "ban-eval-calls": ["third_party/**"]
+}
+```
+
+Semantics:
+
+- Patterns are gitignore-style globs (`**` supported), resolved **relative to the exemption file's directory** — invocation-location-independent, so CI and local runs agree.
+- A diagnostic is suppressed when its rule name has a pattern matching the diagnostic's file. Suppressed diagnostics are not emitted and do not affect the exit code; `fix` does not apply fixes for suppressed diagnostics.
+- Exempted files are still processed — other rules apply to them normally.
+- The run summary (stderr) reports the suppressed count per rule, so exemption debt stays visible.
+- An unknown rule name in the file is an error (exit 2) — catches typos, and stale entries when rules are renamed.
+
+Implementation-wise this is a filter in front of the `ResultCollector` — no tsqr-core involvement. If other tsqr consumers want the same mechanism, it can move into `tsqr/cli` additively.
 
 ### No config file in v1
 
 Safety-web v1 is driven entirely by CLI flags and positional arguments — no config file, no auto-discovery of project settings beyond what's passed explicitly. The goal is to keep the CLI surface minimal until we know how teams actually integrate it.
+
+The exemption file (above) is the deliberate exception, and it is not tool configuration: it is a single-purpose allowlist passed explicitly via `--exemptions`. It doesn't select rules, set severities, or alter behavior beyond suppressing listed (rule, path) pairs.
 
 **Why defer.** The most likely integration paths each imply a different config surface, and committing to one now risks duplicating work later:
 

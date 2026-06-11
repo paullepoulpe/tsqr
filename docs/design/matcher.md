@@ -6,17 +6,21 @@
 
 ```go
 type Matcher interface {
-    Match(ctx *MatchContext, node *ast.Node) bool
+    Match(ctx MatchContext, node *ast.Node) bool
 }
 ```
 
-`MatchContext` provides read-only per-file state needed during matching (e.g., the import map):
+`MatchContext` is an interface, passed by value, providing read-only per-file state needed during matching:
 
 ```go
 type MatchContext interface {
     Imports() *ImportMap
+    SourceFile() *ast.SourceFile
+    TypeChecker() *checker.Checker // never nil; see rule.md — "Typed Rules"
 }
 ```
+
+`TypeChecker` is on the matching surface because type-aware matchers (e.g., safety-web's `CouldBe`) query types during `Match`. Like `RuleContext.TypeChecker()`, it returns the full program checker on typed files and the single-file isolated checker otherwise.
 
 The same underlying struct also implements `ReplacementContext` (see [replacement.md](replacement.md)), but the interfaces keep the concerns separate.
 
@@ -110,7 +114,7 @@ type Capture struct {
     node       *ast.Node
 }
 
-func (c *Capture) Match(ctx *MatchContext, node *ast.Node) bool {
+func (c *Capture) Match(ctx MatchContext, node *ast.Node) bool {
     if c.Constraint != nil && !c.Constraint.Match(ctx, node) {
         return false
     }
@@ -123,7 +127,7 @@ func (c *Capture) Node() *ast.Node {
 }
 ```
 
-The optional `Constraint` field covers the common pattern of "capture this node, but only if it satisfies an additional predicate" — for example, capturing a receiver expression only when its type could be a DOM `Element`. Without a `Constraint`, `Capture` matches unconditionally (the default behavior). The node is assigned only when the constraint passes, so a failed match leaves no stale state.
+The optional `Constraint` field covers the common pattern of "capture this node, but only if it satisfies an additional predicate" — for example, capturing a receiver expression only when its type could be a DOM `Element`. Without a `Constraint`, `Capture` matches unconditionally (the default behavior). The node is assigned only when the constraint passes — a constraint rejection leaves the capture unmodified. (A *structural* failure elsewhere in the enclosing pattern can still leave a tentative binding behind; see "Binding contract" below.)
 
 Usage — the same `msg` object is used in both `Pattern` (matching) and `Template` (replacement):
 
@@ -145,13 +149,22 @@ r.On(tsqr.Pattern("%e.innerHTML = %_", receiver), ...)
 
 See [safety-web.md](safety-web.md) for the `CouldBe` matcher and the conventions for type-aware safety-web rules.
 
+#### Binding contract
+
+`Capture` (and `CaptureVariadic`) bindings have a narrow validity window:
+
+- A capture's stored node is **meaningful only inside a callback whose own matcher bound it** during the successful match that fired the callback. Matching is single-threaded per file and a handler's callback runs immediately after its matcher returns true, so the values a callback reads are exactly those bound by that match.
+- Outside that window the stored node is **unspecified**. In particular, a pattern that matches partially and then fails structurally may leave tentative bindings behind; the engine does not roll them back.
+- **Sharing a capture across `On()` registrations is allowed** — each successful match rebinds it — but a callback must not read a capture that its own pattern doesn't bind.
+- **Repeated use of one capture within a single pattern is last-write-wins.** It does not express an equality constraint between the two positions (no back-references). Use a custom matcher for "these two subtrees must be equal".
+
 ### CaptureVariadic
 
 A struct that captures the current position and all remaining siblings. Implements both `Matcher` (single-node capture) and `VariadicMatcher` (multi-node capture). When used as the last placeholder in a `Pattern`, the pattern calls `MatchVariadic` to consume all remaining siblings. See [pattern-dsl.md](pattern-dsl.md).
 
 ```go
 type VariadicMatcher interface {
-    MatchVariadic(ctx *MatchContext, nodes []*ast.Node) bool
+    MatchVariadic(ctx MatchContext, nodes []*ast.Node) bool
 }
 
 type CaptureVariadic struct {
@@ -159,13 +172,13 @@ type CaptureVariadic struct {
 }
 
 // Matcher interface — captures a single node
-func (c *CaptureVariadic) Match(ctx *MatchContext, node *ast.Node) bool {
+func (c *CaptureVariadic) Match(ctx MatchContext, node *ast.Node) bool {
     c.nodes = []*ast.Node{node}
     return true
 }
 
 // VariadicMatcher interface — captures all remaining siblings
-func (c *CaptureVariadic) MatchVariadic(ctx *MatchContext, nodes []*ast.Node) bool {
+func (c *CaptureVariadic) MatchVariadic(ctx MatchContext, nodes []*ast.Node) bool {
     c.nodes = nodes
     return true
 }
@@ -237,7 +250,7 @@ Since placeholder positions accept any `Matcher`, you can use custom matchers �
 
 ```go
 // Custom matcher: only match string literals
-isStringLiteral := tsqr.MatcherFunc(func(ctx *MatchContext, node *ast.Node) bool {
+isStringLiteral := tsqr.MatcherFunc(func(ctx tsqr.MatchContext, node *ast.Node) bool {
     return node.Kind == ast.KindStringLiteral
 })
 
@@ -250,9 +263,9 @@ tsqr.Pattern("console.log(%e)", isStringLiteral)
 Convenience adapter for turning a function into a `Matcher` (like `http.HandlerFunc`). Can be used as a child matcher inside `Pattern`, but **not** directly with `On()` since it only implements `Matcher`, not `TopLevelMatcher`.
 
 ```go
-type MatcherFunc func(ctx *MatchContext, node *ast.Node) bool
+type MatcherFunc func(ctx MatchContext, node *ast.Node) bool
 
-func (f MatcherFunc) Match(ctx *MatchContext, node *ast.Node) bool { return f(ctx, node) }
+func (f MatcherFunc) Match(ctx MatchContext, node *ast.Node) bool { return f(ctx, node) }
 ```
 
 ## Matcher in Rules
@@ -260,7 +273,8 @@ func (f MatcherFunc) Match(ctx *MatchContext, node *ast.Node) bool { return f(ct
 `Rule.On` takes a `TopLevelMatcher` and a callback:
 
 ```go
-func (r *Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext))
+// Rule interface method
+On(m TopLevelMatcher, fn func(ctx *RuleContext))
 ```
 
 The rule engine walks the AST of each file. For each node, it looks up the node's `Kind` in the kind-indexed handler map (built from `Indexable.Kinds()`). For matching kinds, it calls `m.Match(ctx, node)`. When it returns true, the callback fires with a `RuleContext` bound to that node.
@@ -272,7 +286,7 @@ Users can implement `Matcher` for logic that the pattern DSL can't express. When
 ```go
 type noAwaitInLoop struct{}
 
-func (noAwaitInLoop) Match(ctx *MatchContext, node *ast.Node) bool {
+func (noAwaitInLoop) Match(ctx tsqr.MatchContext, node *ast.Node) bool {
     if node.Kind != ast.KindAwaitExpression {
         return false
     }

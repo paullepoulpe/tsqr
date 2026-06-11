@@ -155,7 +155,7 @@ No rule state, Capture state, ImportMap, or fragment output crosses goroutines. 
 
 ### Determinism
 
-File processing is parallel, but each file's output is deterministic (same input + same rule set → same `FileResult`). Ordering of `OnFileResult` calls across files is *not* deterministic by design — the collector is responsible for aggregation if it cares about order (e.g., sort by filename before formatting).
+File processing is parallel, but each file's output is deterministic (same input + same rule set → same `FileResult`). Same-offset zero-width inserts compose in submission order (see [replacement.md](replacement.md) — "Conflict detection"), so this guarantee holds without caveats. Ordering of `OnFileResult` calls across files is *not* deterministic by design — the collector is responsible for aggregation if it cares about order (e.g., sort by filename before formatting).
 
 ## Extension seams
 

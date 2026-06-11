@@ -80,13 +80,17 @@ The `Runner` is separated into `tsqr/runner/` because orchestration (file discov
 
 ## Consumer Usage
 
-Rule authors create a Go module that depends on `tsqr`, write `RuleFunc`s, and compose them into a binary:
+Rule authors create a Go module that depends on `tsqr`, write `RuleFunc`s, and compose them into a binary. The consumer's `go.mod` must include the shim `replace` block — see [tsgo-integration.md](tsgo-integration.md) — "Distribution to consumers".
 
 ```go
 package main
 
 import (
-    "tsqr/runner"
+    "log"
+
+    "github.com/paullepoulpe/tsqr"
+    "github.com/paullepoulpe/tsqr/runner"
+
     "mycompany/rules"
 )
 
@@ -97,8 +101,10 @@ func main() {
             rules.BanDeprecatedAPI,
         },
     }
-    r.Run(runner.RunOptions{
+    if _, err := r.Run(runner.RunOptions{
         // files, autosearch config, etc.
-    })
+    }); err != nil {
+        log.Fatal(err) // fatal setup error; see runner.md — "Error Handling"
+    }
 }
 ```

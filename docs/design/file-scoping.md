@@ -9,7 +9,7 @@ Performance assumption: even coarse queries return orders of magnitude fewer fil
 
 ## Invariants
 
-- Every matcher registered via `On()` must produce *some* bounded query. There is no "scan all files" fallback — any matcher that cannot narrow the file set (however loosely) is rejected at startup.
+- In autosearch mode, every matcher registered via `On()` must produce *some* bounded query. There is no "scan all files" fallback — any matcher that cannot narrow the file set (however loosely) is rejected at startup. (With an explicit `Files` list, queries are not consulted and unboundable matchers are permitted.)
 - Over-approximation is always sound. Tight queries are a performance optimization; coarse queries are correct.
 
 ## Searchable
@@ -93,7 +93,7 @@ type TextQuery struct {
 }
 ```
 
-Composing matchers (e.g., `Pattern`) rely on `TextQuery` because they can build it generically from literal identifiers in their input. Custom matchers may use it too when a richer query type isn't warranted.
+Composing matchers (e.g., `Pattern`) rely on `TextQuery` because they can build it generically from literal identifiers in their input. `Import` also scopes via `TextQuery`, built from the module's system identifiers (see [import-matching.md](import-matching.md) — "File Scoping"). Custom matchers may use it too when a richer query type isn't warranted.
 
 ### Custom query types
 
@@ -115,7 +115,7 @@ Consequence: queries contained inside a `Pattern` are not batched with queries o
 
 ### Pattern with no narrowing information
 
-A pattern with no literal identifiers and no `Searchable` children — e.g., `Pattern("%e", cap)` with a plain `Capture` — has no way to produce a bounded query. This is a **startup error**. Such patterns are almost always mistakes (matching any expression in any file is pathological); forcing rule authors to narrow their patterns is the right default.
+A pattern with no literal identifiers and no `Searchable` children — e.g., `Pattern("%e", cap)` with a plain `Capture` — has no way to produce a bounded query. In autosearch mode this is a **startup error**. Such patterns are almost always mistakes (matching any expression in any file is pathological); forcing rule authors to narrow their patterns is the right default. With an explicit `Files` list these patterns run normally — the caller has already bounded the file set.
 
 ## Engine Pipeline
 

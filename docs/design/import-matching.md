@@ -189,6 +189,19 @@ This matches any of:
 - `logger.log(msg)` (ESM namespace import, or Closure module-style with single binding)
 - `my.old.logger.log(msg)` (Closure legacy fully-qualified reference)
 
+## File Scoping
+
+`Import` implements `Searchable` (it is a `TopLevelMatcher`). Its `PendingQuery` is a `TextQuery` over the module's system identifiers — every non-empty field on the `Module`:
+
+```go
+// Module{ESM: "old-logger", Closure: "my.old.logger"}
+// → TextQuery{Substrings: ["old-logger", "my.old.logger"]}
+```
+
+This is a sound over-approximation for every supported reference style: matching requires the file to import the module, and importing requires the module identifier to appear literally in the source — as the string literal in an ESM `import ... from 'old-logger'`, as the argument of a `goog.require('my.old.logger')`, or as the fully-qualified prefix of a Closure legacy reference. Module specifiers in static import declarations cannot be computed, so substring search cannot miss a file that could match. (Exotic escape sequences inside specifier strings could in principle defeat a byte-level grep; we treat those as outside the supported envelope.)
+
+When an `Import` is used as a placeholder inside a `Pattern`, the pattern's composed query intersects this `TextQuery` with the pattern's own literals, per [file-scoping.md](file-scoping.md).
+
 ## Import Reference Tracking
 
 The engine tracks references to imported symbols during the AST walk to support automatic removal of dead import specifiers after replacements.

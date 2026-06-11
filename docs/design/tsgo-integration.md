@@ -59,6 +59,29 @@ require github.com/microsoft/typescript-go v0.0.0-20250712173342-2b82831a05b6
 
 Updating tsgo requires re-running the shim generator and testing compatibility.
 
+## Distribution to consumers
+
+`replace` directives **do not propagate**: Go honors them only in the main module's `go.mod`, never in a dependency's. tsqr's own `replace`s therefore work inside this repo but do nothing for an external module that depends on tsqr — and since tsqr's public API exposes shim types in nearly every signature (`*ast.Node` in `Matcher`), every consumer must be able to resolve the `github.com/microsoft/typescript-go/shim/*` import paths. We cannot publish modules at those paths: we don't own the `microsoft/typescript-go` namespace, and the shared prefix is exactly what makes the `internal` import legal.
+
+**Solution: tagged nested modules plus a documented consumer `replace` block.** Each shim directory is a nested Go module in the tsqr repo, tagged on every tsqr release (`shim/ast/v0.3.0`, `shim/core/v0.3.0`, …). Consumers add one `replace` line per shim to their own `go.mod`, mapping the Microsoft path to tsqr's published nested module — a `replace` target with a module path and version is fetched from the module proxy like any ordinary dependency:
+
+```
+require github.com/paullepoulpe/tsqr v0.3.0
+
+replace (
+    github.com/microsoft/typescript-go/shim/ast    => github.com/paullepoulpe/tsqr/shim/ast v0.3.0
+    github.com/microsoft/typescript-go/shim/core   => github.com/paullepoulpe/tsqr/shim/core v0.3.0
+    github.com/microsoft/typescript-go/shim/parser => github.com/paullepoulpe/tsqr/shim/parser v0.3.0
+)
+```
+
+- The block is published verbatim in tsqr's README for each release; shim tags move in lockstep with tsqr tags, so there is exactly one compatible set per version.
+- Version skew is caught at compile time — mismatched shim versions produce type-identity errors, not runtime surprises.
+- The in-repo `rules/` module is the same pattern with relative paths (`=> ../shim/ast`), which is also what any consumer vendoring tsqr by checkout uses.
+- If tsgo ever ships a public API surface, the shims and the `replace` block disappear together; consumer code reaches the same types through new import paths via find-replace.
+
+This is boilerplate we'd rather not require, but it is the only mechanism that keeps all three of: (a) tsgo unforked, (b) tsqr consumable via `go get`, and (c) tsgo's real AST types in the public API. The alternative — wrapping the tsgo surface in tsqr-owned types — was rejected: a large, permanent wrapper layer that defeats the "use tsgo's AST directly" goal.
+
 ## Key tsgo AST Facts
 
 - **Single node type**: All AST nodes are `*ast.Node`. `Expression`, `Statement`, `TypeNode` etc. are type aliases for `Node`.

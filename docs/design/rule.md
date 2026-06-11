@@ -54,8 +54,8 @@ const (
     Always                               // rule only runs on files in a typed program; skipped otherwise
 )
 
-// On Rule:
-func (r Rule) RequireTypes(req TypeRequirement)
+// Rule interface method
+RequireTypes(req TypeRequirement)
 ```
 
 Example:
@@ -76,6 +76,8 @@ func NoFloatingPromises(r tsqr.Rule) {
     })
 }
 ```
+
+(Note: `Pattern("%e", expr)` has no narrowing information, so this rule only runs with an explicit file list — autosearch rejects it at startup; see [file-scoping.md](file-scoping.md).)
 
 ### Runner behavior
 
@@ -139,15 +141,16 @@ All node-accepting functions accept any node in the file — not just `ctx.Node(
 A rule registers one or more handlers via `r.On(matcher, callback)`:
 
 ```go
-func (r *Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext))
+// Rule interface method
+On(m TopLevelMatcher, fn func(ctx *RuleContext))
 ```
 
 `On()` requires a `TopLevelMatcher` — a matcher that implements `Matcher`, `Indexable`, and `Searchable` (see [matcher.md](matcher.md)). This ensures every handler participates in both kind-indexed dispatch and autosearch file scoping.
 
-`Kinds()` receives the per-file `MatchContext` so matchers can inspect file state (e.g., the import map) to narrow their kinds. The context is stored on the `Rule` struct (set by the runner before calling the `RuleFunc`) and passed to `Kinds()` internally by `On()`:
+`Kinds()` receives the per-file `MatchContext` so matchers can inspect file state (e.g., the import map) to narrow their kinds. The context is stored on the `RuleExecutor` (set by the runner before calling the `RuleFunc`) and passed to `Kinds()` internally by `On()`:
 
 ```go
-func (r *Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext)) {
+func (r *RuleExecutor) On(m TopLevelMatcher, fn func(ctx *RuleContext)) {
     h := handler{matcher: m, callback: fn, rule: r}
     for _, kind := range m.Kinds(r.ctx) {
         // If the matcher also exposes a name-keyed capability for this kind,
@@ -189,25 +192,27 @@ A single matcher can trigger on multiple kinds.
 A single rule can have multiple `On()` calls. All handlers are checked **independently** — order does not matter, and multiple handlers can fire on the same node.
 
 ```go
-func MigrateLogging(r *tsqr.Rule) {
-    r.Name = "migrate-logging"
-    r.Description = "Replace oldLogger calls with newLogger"
+func MigrateLogging(r tsqr.Rule) {
+    r.SetName("migrate-logging")
+    r.SetDescription("Replace oldLogger calls with newLogger")
 
     msg := &tsqr.Capture{}
 
     r.On(tsqr.Pattern("oldLogger.log(%e)", msg), func(ctx *tsqr.RuleContext) {
-        ctx.Replace(ctx.Node(), tsqr.Template("newLogger.info(%e)", msg))
+        ctx.Apply(tsqr.Replace(ctx.Node(), tsqr.Template("newLogger.info(%e)", msg)))
     })
 
     r.On(tsqr.Pattern("oldLogger.warn(%e)", msg), func(ctx *tsqr.RuleContext) {
-        ctx.Replace(ctx.Node(), tsqr.Template("newLogger.warn(%e)", msg))
+        ctx.Apply(tsqr.Replace(ctx.Node(), tsqr.Template("newLogger.warn(%e)", msg)))
     })
 }
 ```
 
+Sharing `msg` across both registrations is fine — each successful match rebinds it, and each callback reads only what its own pattern bound (see [matcher.md](matcher.md) — "Binding contract").
+
 ### Conflicting replacements
 
-If two handlers produce replacements for the same node, this is an error. The engine reports it as a conflict rather than silently picking a winner.
+Conflicts are detected on the lowered `TextEdit`s, not on "same node": two fixes conflict iff their emitted character ranges overlap (see [replacement.md](replacement.md) — "Conflict detection"). Two handlers may target the same node and still compose — structural diffing anchors unchanged regions, so edits to disjoint parts of one node don't collide. When ranges genuinely overlap, the engine reports a conflict rather than silently picking a winner.
 
 ## Execution Model
 

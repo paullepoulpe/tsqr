@@ -251,7 +251,7 @@ if name ∈ UsedNames:
 
 The set is **live**: each `EnsureImport` that allocates a new local name adds to it, so subsequent calls in the same run see the up-to-date state.
 
-Inner-scope bindings (parameters, local `let`/`const` inside a function) are intentionally not tracked. Imports live at module scope; shadowing them from an inner scope doesn't affect whether the import itself compiles or resolves.
+Inner-scope bindings (parameters, local `let`/`const` inside a function) are not tracked in v1. This is a **known limitation**, not a non-issue: the hazard is not the import failing to compile, but a *splice site* sitting inside a scope that shadows the chosen name. Example: a migration emits `newLog(x)` inside `function f(newLog) { ... }` — the spliced reference silently binds to the parameter instead of the import. The future fix is mechanical with machinery the engine already has: at reify time, `ResolveName` the chosen local name at each splice position and mangle further if it resolves to anything other than the module-scope import. Until that lands, collision mangling guards module scope only, and rule authors migrating into codebases that shadow common names should review fix output.
 
 #### Hardcoded globals
 
@@ -305,7 +305,7 @@ There is **no continuation re-indentation**: a multi-line spliced value keeps it
 ## Full Example
 
 ```go
-func MigrateLogger(r *tsqr.Rule) {
+func MigrateLogger(r tsqr.Rule) {
     oldLoggerMod := &tsqr.Module{ESM: "old-logger", Closure: "my.old.logger"}
     newLoggerMod := &tsqr.Module{ESM: "new-logger", Closure: "my.new.logger"}
 
@@ -360,7 +360,7 @@ Conflicts are checked on the emitted `TextEdit`s, not the original replacement s
 - `InsertAfter(n, y)` → zero-width edit at `n.End()`
 - `Replace(n, r)` → edit(s) covering a subset of `[n.Pos(), n.End())`, split around anchored node fragments
 
-Zero-width edits at the same offset do not overlap by this rule, so two inserts at the same point compose rather than conflict. Their order is not specified; if it ever matters in practice, tests will catch it and we'll pin down an ordering then.
+Zero-width edits at the same offset do not overlap by this rule, so two inserts at the same point compose rather than conflict. They compose in **submission order** — the order their `Fix`es were submitted during the file's single pass (walk order, then handler registration order within a node). Pinning the order matters: it is what makes the per-file determinism guarantee in [internals.md](internals.md) hold unconditionally, rather than depending on map iteration order.
 
 ## Output Modes
 

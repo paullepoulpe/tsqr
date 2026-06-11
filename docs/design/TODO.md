@@ -2,6 +2,8 @@
 
 Topics to discuss and document. Check off as they are resolved.
 
+**A checked box means the design is resolved and documented — not that the implementation has caught up.** See [overview.md](overview.md) — "Status: spec vs implementation" for conformance.
+
 ## Matching
 - [x] Matching imported symbols (Module/Import structs, lightweight import map)
 - [x] Matching indexed symbols (IndexedMatcher returns positions via PendingQuery, uses them internally in Match())
@@ -60,3 +62,15 @@ Topics to discuss and document. Check off as they are resolved.
 ## Implementation gaps
 - [x] tsgo trivia and node positions — default span is `[Pos(), End())` (leading trivia included) for `Replace`/`InsertBefore`/`Capture.Text`; `InsertAfter` at `End()` (trailing trivia owned by next token). Opt-out via `tsqr.SkipTrivia(node)` (`SkipTriviaNode` wrapper accepted by Fix factories and `FragmentWriter.WriteNode`) and `capture.SkipTrivia()` (sibling `Replacement`), which use `[getStart(), End())`.
 - [x] Dead import removal — intent-based liveness via `Reify`-produced fragments: references inside re-emitted node fragments are live, references inside a `Replace` target but not re-emitted are covered. An import specifier is removed only when it had at least one reference before the run, every reference is covered, and it was not re-ensured via `EnsureImport`. Type-only imports treated uniformly. Runs only when fixes are being applied.
+
+## Design review follow-ups (2026-06)
+- [x] Shim distribution to consumers — `replace` directives don't propagate to dependents, so external modules couldn't build against tsqr. Resolved: shims published as tagged nested modules; consumers add a documented `replace` block mapping the `microsoft/typescript-go/shim/*` paths to tsqr's nested modules, versioned in lockstep. See tsgo-integration.md — "Distribution to consumers".
+- [x] Suppression — centralized exemption file (tsetse-conformance style), no inline disable comments by design. `--exemptions PATH`, JSON of rule → gitignore-style globs resolved relative to the file; suppressed counts in the run summary; unknown rule names are errors. See safety-web.md — "Suppression: the exemption file".
+- [x] Capture binding contract — doc-only contract: values meaningful only inside a callback whose own matcher bound them; partial-match staleness acknowledged (no rollback); sharing across `On()` registrations allowed; same capture twice in one pattern is last-write-wins (no back-references). See matcher.md — "Binding contract".
+- [x] Same-offset insert ordering — pinned to submission order (walk order, then registration order), making the per-file determinism guarantee unconditional. See replacement.md — "Conflict detection".
+- [x] Conflict model unified — stale "two handlers replacing the same node is an error" wording in rule.md / runner.md replaced by the TextEdit-overlap model from replacement.md.
+- [x] EnsureImport splice-site shadowing — documented as a known v1 limitation (spliced name can bind to an inner-scope shadow at the splice site), with the `ResolveName`-at-splice-position check sketched as the future fix. See replacement.md — "UsedNames".
+- [x] LSP typed analysis — `lsp` takes the same `--tsconfig` flags as `check`/`fix`; per-file routing identical to the runner; degraded (pattern-only) mode without tsconfigs documented honestly; v1 program freshness is a startup snapshot. See ide-integration.md.
+- [x] Structural-match contract — matching defined as kind equality + significant scalar/token data + pairwise children; v1 coverage status and generic-fallback caveat documented. See pattern-dsl.md — "Structural Matching".
+- [x] Import.PendingQuery specified — `TextQuery` over the Module's non-empty system identifiers, with the soundness argument. See import-matching.md — "File Scoping".
+- [x] Spec-vs-implementation status — conformance table added to overview.md; TODO checkmarks clarified to mean design-resolved, not implemented.

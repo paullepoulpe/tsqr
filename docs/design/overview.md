@@ -44,7 +44,7 @@ func MigrateLogger(r tsqr.Rule) {
 
 The core abstraction is the **`Matcher` interface** — given a tsgo AST node, it returns whether the node matches. Everything composes through this interface. ([matcher.md](matcher.md))
 
-- **`Matcher`** — Core interface: `Match(ctx *MatchContext, node *ast.Node) bool`. User-extensible.
+- **`Matcher`** — Core interface: `Match(ctx MatchContext, node *ast.Node) bool`. User-extensible.
 - **`Pattern`** — Structural matcher using a TS/JS DSL with placeholders (`%e`, `%s`, `%_`). Each placeholder delegates to a child `Matcher`. ([pattern-dsl.md](pattern-dsl.md))
 - **`Capture`** — A `Matcher` that always matches and stores the matched node. Also implements `Replacement`.
 - **`Import`** — A `Matcher` that matches references to a specific module export, regardless of import style. Also implements `Replacement`. ([import-matching.md](import-matching.md))
@@ -99,3 +99,18 @@ tsgo's packages are under `internal/`, preventing direct import by external Go m
 ## Testing
 
 Snapshot-based testing with `.expected` and `.diagnostics` files. A `TestRule` helper runs rules against `testdata/` directories. ([testing.md](testing.md))
+
+## Status: spec vs implementation
+
+These documents are the **specification**. The implementation in this repo is an earlier prototype that has not yet caught up — checked items in [TODO.md](TODO.md) mean *design resolved*, not *implemented*. Conformance at a glance:
+
+| Area | Spec | Implementation status |
+|---|---|---|
+| Pattern DSL (`%e`/`%s`/`%_`, variadic) | [pattern-dsl.md](pattern-dsl.md) | Prototype — explicit kind list + generic child fallback |
+| Matching (`MatchContext`, `Capture.Constraint`, name-keyed dispatch) | [matcher.md](matcher.md) | Partial — `MatchContext` is a struct, no `Constraint`, no `NamedIdentifier`/`NamedPropertyAccess` |
+| Replacement (`Reify` fragments, `Fix` values, trivia, structural diffing) | [replacement.md](replacement.md) | Not started — prototype uses string-based `Text()` + character diff |
+| Imports (multi-system, `EnsureImport` resolution, dead-import removal) | [import-matching.md](import-matching.md) | Partial — naive ESM-only map; no Closure, no scope-aware liveness |
+| Typed rules (`RequireTypes` levels, checker always present) | [rule.md](rule.md) | Not started — boolean `RequiresTypes()`, `TypeChecker()` stub |
+| Runner (parallelism, autosearch, metrics, error recovery) | [runner.md](runner.md), [file-scoping.md](file-scoping.md) | Prototype — sequential, explicit files only |
+| Testing (txtar fixtures, `typed` directive) | [testing.md](testing.md) | Prototype — single-file fixtures, no txtar |
+| CLI scaffolding / safety-web CLI / LSP / shim distribution | [cli.md](cli.md), [safety-web.md](safety-web.md), [ide-integration.md](ide-integration.md), [tsgo-integration.md](tsgo-integration.md) | Not started |

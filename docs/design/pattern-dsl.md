@@ -5,8 +5,9 @@
 `Pattern` is an implementation of the `Matcher` interface (see [matcher.md](matcher.md)) that performs structural matching using TS/JS code snippets with placeholders.
 
 ```go
-// Pattern returns a Matcher
-tsqr.Pattern("oldLogger.log(%e)", tsqr.Capture(&msg))
+// Pattern returns a TopLevelMatcher
+msg := &tsqr.Capture{}
+tsqr.Pattern("oldLogger.log(%e)", msg)
 ```
 
 ## Placeholders
@@ -16,6 +17,8 @@ tsqr.Pattern("oldLogger.log(%e)", tsqr.Capture(&msg))
 | `%e` | Expression | Yes | Matches an expression. Must have a corresponding positional `Matcher`. |
 | `%s` | Statement | Yes | Matches a statement. Must have a corresponding positional `Matcher`. |
 | `%_` | Expression | No | Wildcard. Matches any expression. Skipped in positional matcher assignment. |
+
+Placeholders exist for **expression and statement positions only**. There are no placeholders for types, parameters, class members, or property names in v1 — patterns that need to inspect those match the smallest enclosing expression/statement and examine children in the callback (or use a custom `Matcher`).
 
 ### Positional matcher assignment
 
@@ -28,14 +31,15 @@ a, b := &tsqr.Capture{}, &tsqr.Capture{}
 tsqr.Pattern("foo(%e, %_, %e)", a, b)
 ```
 
+Passing the same `Matcher` value at two positions is allowed but does **not** express equality between the matched nodes; for `Capture` it is last-write-wins (see [matcher.md](matcher.md) — "Binding contract").
+
 Since each placeholder position takes a `Matcher`, you can use any matcher — not just `Capture`:
 
 ```go
 // Only match when the argument is a string literal
-tsqr.Pattern("console.log(%e)", tsqr.MatcherFunc(func(node *ast.Node) bool {
+tsqr.Pattern("console.log(%e)", tsqr.MatcherFunc(func(ctx tsqr.MatchContext, node *ast.Node) bool {
     return node.Kind == ast.KindStringLiteral
 }))
-
 ```
 
 ## Parsing Strategy
@@ -66,7 +70,7 @@ Internally, `Pattern` checks if the last positional matcher implements the `Vari
 
 ```go
 type VariadicMatcher interface {
-    MatchVariadic(ctx *MatchContext, nodes []*ast.Node) bool
+    MatchVariadic(ctx MatchContext, nodes []*ast.Node) bool
 }
 ```
 
@@ -76,19 +80,23 @@ Only the **last** `%e`/`%s` position can be variadic. A `VariadicMatcher` at any
 
 ## Structural Matching
 
-When `Pattern.Match(node)` is called:
+When `Pattern.Match(node)` is called, the pattern AST and the candidate subtree are compared recursively. The contract, per pattern/candidate node pair:
 
-1. Compare `node` against the root of the pattern AST structurally (same `Kind`, same shape)
-2. For non-placeholder pattern nodes: compare literally (identifier names, operator tokens, etc.)
-3. For placeholder nodes: delegate to the positional `Matcher` for that placeholder
-4. A match succeeds only if the entire structure matches and all positional matchers return true
+1. **Placeholder pattern nodes** delegate to the bound positional `Matcher` (`%_` matches any expression unconditionally).
+2. **Kind equality.** The pattern node's `Kind` must equal the candidate's, else no match.
+3. **Token-bearing / scalar data.** All semantically significant non-child data for the kind must be equal: identifier text, literal text (string / numeric / template), operator tokens (binary / prefix / postfix), assignment operators, optional-chaining markers (`?.`), modifier flags, keyword identity.
+4. **Children.** Recurse pairwise over the kind's child slots. Node lists match element-wise with equal lengths (except a trailing `VariadicMatcher` — see above). A `nil` child matches only a `nil` child.
+
+A match succeeds only if the entire structure matches and all positional matchers return true. Trivia — comments and whitespace — never participates in matching.
+
+**Coverage status (v1).** The implementation specializes the common expression/statement kinds and falls back to generic positional child comparison for the long tail of tsgo's 400+ kinds. The generic fallback can over-match for kinds whose significant data is not stored as children (e.g., flags or tokens); kinds found to matter are promoted to explicit handling. The contract above is the spec; the fallback's gaps are tracked as an implementation gap, not a semantics change.
 
 ## Templates
 
-Templates use the same placeholder syntax but for **generating** code. They appear in `tsqr.Template()` calls with `tsqr.Node(var)` to splice captured nodes:
+Templates use the same placeholder syntax but for **generating** code. Each placeholder position is bound positionally to a `Replacement` — typically the same `Capture` used on the matching side:
 
 ```go
-tsqr.Template("newLogger.log(%e)", tsqr.Node(msg))
+tsqr.Template("newLogger.log(%e)", msg)
 ```
 
-Templates are parsed the same way as patterns. During rewriting, placeholder positions are replaced with the source text of the spliced nodes.
+Templates are parsed the same way as patterns. During rewriting, each placeholder delegates to its bound `Replacement`'s fragment output (see [replacement.md](replacement.md) for the fragment model and output whitespace handling).

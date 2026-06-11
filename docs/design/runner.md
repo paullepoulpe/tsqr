@@ -21,7 +21,7 @@ The runner supports two modes of file input:
 - **Autosearch**: File discovery via `Searchable` matchers (see [file-scoping.md](file-scoping.md)). Query types resolve to providers (default factories per type, overridable via `ProviderOverrides`). Providers talk to whatever backend they are configured for — grep, code index, LSP — invisibly to rule authors.
 
 ```go
-func (runner *Runner) Run(opts RunOptions) error
+func (runner *Runner) Run(opts RunOptions) (RunMetrics, error)
 
 type RunOptions struct {
     Files          []string // Explicit file list — if empty, autosearch is used
@@ -201,7 +201,7 @@ This follows the `regexp.MustCompile` convention. If dynamic patterns ever surfa
 
 ### Runtime — errors and the collector
 
-`Runner.Run(opts)` returns a single `error`. It is reserved for **fatal / unrecoverable** setup conditions:
+The `error` returned by `Runner.Run(opts)` is reserved for **fatal / unrecoverable** setup conditions:
 
 - Malformed `RunOptions` (conflicting fields, missing required data).
 - tsconfig load failures when a typed program was requested.
@@ -323,7 +323,7 @@ walkAST(sourceFile, func(node *ast.Node) {
 
 #### f. Check for conflicts
 
-If two handlers produced replacements for the same node, report an error.
+Lower all submitted fixes to `TextEdit`s and report overlapping character ranges as conflicts (see [replacement.md](replacement.md) — "Conflict detection").
 
 #### g. Emit results
 
@@ -365,7 +365,8 @@ func Pattern(pat string, matchers ...Matcher) TopLevelMatcher {
 `On()` requires a `TopLevelMatcher` — a matcher implementing `Matcher`, `Indexable`, and `Searchable` (see [matcher.md](matcher.md)). This ensures every handler participates in both kind-indexed dispatch and autosearch file scoping.
 
 ```go
-func (r Rule) On(m TopLevelMatcher, fn func(ctx *RuleContext))
+// Rule interface method
+On(m TopLevelMatcher, fn func(ctx *RuleContext))
 ```
 
 Matchers that cannot express a file-scoping query are intentionally disallowed in `On()`. This keeps the autosearch model sound — every registered handler contributes to narrowing the file set.

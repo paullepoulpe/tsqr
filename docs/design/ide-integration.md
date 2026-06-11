@@ -27,6 +27,14 @@ Built into the CLI binary (e.g., `safety-web --lsp`). On `textDocument/didOpen` 
 
 The Go LSP library `owenrumney/go-lsp` provides the protocol handling.
 
+### Typed analysis in the LSP server
+
+The LSP subcommand accepts the same `--tsconfig PATH` (repeatable) flags as `check` / `fix`; the editor extension forwards them from its settings. Per-file routing is identical to the runner's ([runner.md](runner.md) — "Typed Programs"): files covered by a loaded program get the full checker; uncovered files get the isolated single-file checker, so `WhenAvailable` rules degrade and `Always` rules skip.
+
+This matters for safety-web specifically: its type-aware rules degrade to **pattern-only matching** without types (see [safety-web.md](safety-web.md) — `CouldBe`), which is the highest-false-positive mode — and the IDE is the surface where noise is most costly. Running the LSP without `--tsconfig` is supported but is explicitly a degraded mode; the extension's documentation should steer users toward configuring it.
+
+**Program freshness (v1).** Typed programs are loaded once at server startup from the given tsconfigs. `didOpen` / `didSave` re-analyze the saved file against that snapshot; cross-file type changes between saves can therefore be stale until the next program load. This is accepted for v1 — diagnostics refresh on save, and a server restart picks up structural changes (new files, tsconfig edits). Incremental program invalidation is deferred until the basic loop proves out.
+
 ### VS Code Extension
 
 A thin extension that:
@@ -43,10 +51,12 @@ No linting logic in the extension itself — it's purely a launcher.
 The primary distribution channel. Wraps platform-specific Go binaries, following the pattern used by esbuild, Biome, and oxlint:
 
 ```bash
-npm install --save-dev @anthropic/safety-web
+npm install --save-dev @google/safety-web
 ```
 
-- Platform-specific binaries published as optional dependencies (e.g., `@anthropic/safety-web-darwin-arm64`)
+(Namespace per [safety-web.md](safety-web.md) — final scope TBD.)
+
+- Platform-specific binaries published as optional dependencies (e.g., `@google/safety-web-darwin-arm64`)
 - A thin JS wrapper in the main package detects the platform and delegates to the correct binary
 - Pins the tool version per-project via `package.json`
 - Works in CI without extra setup
