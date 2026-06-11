@@ -103,15 +103,22 @@ Snapshot-based testing with `.expected` and `.diagnostics` files. A `TestRule` h
 
 ## Status: spec vs implementation
 
-These documents are the **specification**. The implementation in this repo is an earlier prototype that has not yet caught up — checked items in [TODO.md](TODO.md) mean *design resolved*, not *implemented*. Conformance at a glance:
+These documents are the **specification**; the working system implements a
+type-aware subset. Checked items in [TODO.md](TODO.md) mean *design resolved*.
+Conformance at a glance (see [`../../README.md`](../../README.md) for the
+implemented surface):
 
 | Area | Spec | Implementation status |
 |---|---|---|
-| Pattern DSL (`%e`/`%s`/`%_`, variadic) | [pattern-dsl.md](pattern-dsl.md) | Prototype — explicit kind list + generic child fallback |
-| Matching (`MatchContext`, `Capture.Constraint`, name-keyed dispatch) | [matcher.md](matcher.md) | Partial — `MatchContext` is a struct, no `Constraint`, no `NamedIdentifier`/`NamedPropertyAccess` |
-| Replacement (`Reify` fragments, `Fix` values, trivia, structural diffing) | [replacement.md](replacement.md) | Not started — prototype uses string-based `Text()` + character diff |
-| Imports (multi-system, `EnsureImport` resolution, dead-import removal) | [import-matching.md](import-matching.md) | Partial — naive ESM-only map; no Closure, no scope-aware liveness |
-| Typed rules (`RequireTypes` levels, checker always present) | [rule.md](rule.md) | Not started — boolean `RequiresTypes()`, `TypeChecker()` stub |
-| Runner (parallelism, autosearch, metrics, error recovery) | [runner.md](runner.md), [file-scoping.md](file-scoping.md) | Prototype — sequential, explicit files only |
-| Testing (txtar fixtures, `typed` directive) | [testing.md](testing.md) | Prototype — single-file fixtures, no txtar |
-| CLI scaffolding / safety-web CLI / LSP / shim distribution | [cli.md](cli.md), [safety-web.md](safety-web.md), [ide-integration.md](ide-integration.md), [tsgo-integration.md](tsgo-integration.md) | Not started |
+| Typed rules (`RequireTypes` Never/WhenAvailable/Always, checker always present) | [rule.md](rule.md) | **Implemented** — real tsgo checker via `internal/program` + shims; `ctx.TypeChecker()`/`HasFullTypes()` |
+| Type-aware matching (`Capture.Constraint`, `CouldBe`, confidence) | [matcher.md](matcher.md), [safety-web.md](safety-web.md) | **Implemented** — `Constraint` field; `CouldBe` uses real assignability; high/low-confidence diagnostics |
+| Pattern DSL (`%e`/`%s`/`%_`, variadic, optional-chaining lenient) | [pattern-dsl.md](pattern-dsl.md) | **Implemented** (prototype matcher) — explicit kinds + generic fallback |
+| Runner (typed program, per-file recovery, diagnostic dedup) | [runner.md](runner.md) | **Implemented** for explicit files; sequential; no autosearch/metrics yet |
+| safety-web CLI (check/fix/lsp/version, text/json/sarif, exemptions) | [safety-web.md](safety-web.md), [cli.md](cli.md) | **Implemented** in `rules/cmd/safety-web` |
+| LSP server + VS Code launcher | [ide-integration.md](ide-integration.md) | **Implemented** — stdio JSON-RPC server; thin extension in `editors/` |
+| shim distribution (tagged nested modules) | [tsgo-integration.md](tsgo-integration.md) | **Implemented via local `replace`**; publishing tags is the remaining step |
+| Matching: name-keyed dispatch (`NamedIdentifier`/`NamedPropertyAccess`) | [matcher.md](matcher.md) | Not implemented — kind-only dispatch (deferred pending metrics) |
+| Replacement (`Reify` fragments, `Fix` values, structural diffing) | [replacement.md](replacement.md) | Not implemented — string-based `Replacement.Text()` + character diff |
+| Imports (Closure, `EnsureImport` resolution, scope-aware dead-import removal) | [import-matching.md](import-matching.md) | Partial — ESM-only map, no Closure/liveness |
+| Autosearch / file scoping / `RunMetrics` | [file-scoping.md](file-scoping.md), [runner.md](runner.md) | Not implemented — explicit files only |
+| Testing (txtar fixtures, `typed` directive) | [testing.md](testing.md) | Prototype — single-file fixtures (typed program built per fixture) |

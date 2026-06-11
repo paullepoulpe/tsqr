@@ -1,0 +1,1605 @@
+{
+  "summary": {
+    "packagesScanned": 331,
+    "packagesWithFindings": 88,
+    "packagesWithHighConfidence": 17,
+    "filesScanned": 6478,
+    "totalFindings": 1599,
+    "highConfidence": 57,
+    "lowConfidence": 1542,
+    "errors": 0,
+    "byRule": [
+      {
+        "rule": "ban-function-calls",
+        "total": 50,
+        "high": 50,
+        "low": 0,
+        "packages": 15
+      },
+      {
+        "rule": "ban-element-innerhtml-assignments",
+        "total": 75,
+        "high": 3,
+        "low": 72,
+        "packages": 11
+      },
+      {
+        "rule": "ban-eval-calls",
+        "total": 3,
+        "high": 3,
+        "low": 0,
+        "packages": 1
+      },
+      {
+        "rule": "ban-domparser-parsefromstring",
+        "total": 29,
+        "high": 1,
+        "low": 28,
+        "packages": 7
+      },
+      {
+        "rule": "ban-document-write-calls",
+        "total": 564,
+        "high": 0,
+        "low": 564,
+        "packages": 49
+      },
+      {
+        "rule": "ban-script-content-assignments",
+        "total": 212,
+        "high": 0,
+        "low": 212,
+        "packages": 22
+      },
+      {
+        "rule": "ban-script-appendchild-calls",
+        "total": 197,
+        "high": 0,
+        "low": 197,
+        "packages": 15
+      },
+      {
+        "rule": "ban-object-data-assignments",
+        "total": 183,
+        "high": 0,
+        "low": 183,
+        "packages": 24
+      },
+      {
+        "rule": "ban-element-setattribute",
+        "total": 136,
+        "high": 0,
+        "low": 136,
+        "packages": 14
+      },
+      {
+        "rule": "ban-serviceworkercontainer-register",
+        "total": 59,
+        "high": 0,
+        "low": 59,
+        "packages": 5
+      },
+      {
+        "rule": "ban-script-src-assignments",
+        "total": 40,
+        "high": 0,
+        "low": 40,
+        "packages": 11
+      },
+      {
+        "rule": "ban-base-href-assignments",
+        "total": 34,
+        "high": 0,
+        "low": 34,
+        "packages": 6
+      },
+      {
+        "rule": "ban-trustedtypes-createpolicy",
+        "total": 15,
+        "high": 0,
+        "low": 15,
+        "packages": 4
+      },
+      {
+        "rule": "ban-element-insertadjacenthtml",
+        "total": 1,
+        "high": 0,
+        "low": 1,
+        "packages": 1
+      },
+      {
+        "rule": "ban-document-writeln-calls",
+        "total": 1,
+        "high": 0,
+        "low": 1,
+        "packages": 1
+      }
+    ],
+    "topPackages": [
+      {
+        "name": "bluebird",
+        "version": "3.7.2",
+        "isDependency": false,
+        "findings": 23,
+        "high": 18,
+        "low": 5
+      },
+      {
+        "name": "ejs",
+        "version": "6.0.1",
+        "isDependency": false,
+        "findings": 9,
+        "high": 6,
+        "low": 3
+      },
+      {
+        "name": "vue",
+        "version": "3.5.38",
+        "isDependency": false,
+        "findings": 81,
+        "high": 5,
+        "low": 76
+      },
+      {
+        "name": "uglify-js",
+        "version": "3.19.3",
+        "isDependency": true,
+        "findings": 5,
+        "high": 5,
+        "low": 0
+      },
+      {
+        "name": "@vue/compiler-dom",
+        "version": "3.5.38",
+        "isDependency": true,
+        "findings": 14,
+        "high": 4,
+        "low": 10
+      },
+      {
+        "name": "underscore",
+        "version": "1.13.8",
+        "isDependency": false,
+        "findings": 3,
+        "high": 3,
+        "low": 0
+      },
+      {
+        "name": "zrender",
+        "version": "6.1.0",
+        "isDependency": true,
+        "findings": 69,
+        "high": 2,
+        "low": 67
+      },
+      {
+        "name": "handlebars",
+        "version": "4.7.9",
+        "isDependency": false,
+        "findings": 45,
+        "high": 2,
+        "low": 43
+      },
+      {
+        "name": "dompurify",
+        "version": "3.4.9",
+        "isDependency": false,
+        "findings": 37,
+        "high": 2,
+        "low": 35
+      },
+      {
+        "name": "@vue/server-renderer",
+        "version": "3.5.38",
+        "isDependency": true,
+        "findings": 30,
+        "high": 2,
+        "low": 28
+      },
+      {
+        "name": "d3-dsv",
+        "version": "3.0.1",
+        "isDependency": true,
+        "findings": 2,
+        "high": 2,
+        "low": 0
+      },
+      {
+        "name": "depd",
+        "version": "2.0.0",
+        "isDependency": true,
+        "findings": 2,
+        "high": 1,
+        "low": 1
+      },
+      {
+        "name": "pug",
+        "version": "3.0.4",
+        "isDependency": false,
+        "findings": 1,
+        "high": 1,
+        "low": 0
+      },
+      {
+        "name": "pug-runtime",
+        "version": "3.0.1",
+        "isDependency": true,
+        "findings": 1,
+        "high": 1,
+        "low": 0
+      },
+      {
+        "name": "abort-controller",
+        "version": "3.0.0",
+        "isDependency": true,
+        "findings": 1,
+        "high": 1,
+        "low": 0
+      },
+      {
+        "name": "qs",
+        "version": "6.15.2",
+        "isDependency": false,
+        "findings": 1,
+        "high": 1,
+        "low": 0
+      },
+      {
+        "name": "@asamuzakjp/dom-selector",
+        "version": "8.0.2",
+        "isDependency": true,
+        "findings": 1,
+        "high": 1,
+        "low": 0
+      },
+      {
+        "name": "esrap",
+        "version": "2.2.11",
+        "isDependency": true,
+        "findings": 316,
+        "high": 0,
+        "low": 316
+      },
+      {
+        "name": "jquery",
+        "version": "4.0.0",
+        "isDependency": false,
+        "findings": 228,
+        "high": 0,
+        "low": 228
+      },
+      {
+        "name": "@vue/runtime-dom",
+        "version": "3.5.38",
+        "isDependency": true,
+        "findings": 78,
+        "high": 0,
+        "low": 78
+      },
+      {
+        "name": "saxes",
+        "version": "6.0.0",
+        "isDependency": true,
+        "findings": 55,
+        "high": 0,
+        "low": 55
+      },
+      {
+        "name": "undici",
+        "version": "8.4.1",
+        "isDependency": true,
+        "findings": 53,
+        "high": 0,
+        "low": 53
+      },
+      {
+        "name": "react-dom",
+        "version": "19.2.7",
+        "isDependency": false,
+        "findings": 40,
+        "high": 0,
+        "low": 40
+      },
+      {
+        "name": "marked",
+        "version": "18.0.5",
+        "isDependency": false,
+        "findings": 33,
+        "high": 0,
+        "low": 33
+      },
+      {
+        "name": "shelljs",
+        "version": "0.10.0",
+        "isDependency": false,
+        "findings": 32,
+        "high": 0,
+        "low": 32
+      },
+      {
+        "name": "preact",
+        "version": "10.29.2",
+        "isDependency": false,
+        "findings": 30,
+        "high": 0,
+        "low": 30
+      },
+      {
+        "name": "parse5",
+        "version": "8.0.1",
+        "isDependency": false,
+        "findings": 28,
+        "high": 0,
+        "low": 28
+      },
+      {
+        "name": "axios",
+        "version": "1.17.0",
+        "isDependency": false,
+        "findings": 26,
+        "high": 0,
+        "low": 26
+      },
+      {
+        "name": "d3-selection",
+        "version": "3.0.0",
+        "isDependency": true,
+        "findings": 24,
+        "high": 0,
+        "low": 24
+      },
+      {
+        "name": "argparse",
+        "version": "2.0.1",
+        "isDependency": true,
+        "findings": 21,
+        "high": 0,
+        "low": 21
+      },
+      {
+        "name": "iconv-lite",
+        "version": "0.7.2",
+        "isDependency": false,
+        "findings": 19,
+        "high": 0,
+        "low": 19
+      },
+      {
+        "name": "chart.js",
+        "version": "4.5.1",
+        "isDependency": false,
+        "findings": 17,
+        "high": 0,
+        "low": 17
+      },
+      {
+        "name": "@jridgewell/sourcemap-codec",
+        "version": "1.5.5",
+        "isDependency": true,
+        "findings": 16,
+        "high": 0,
+        "low": 16
+      },
+      {
+        "name": "styled-components",
+        "version": "6.4.2",
+        "isDependency": false,
+        "findings": 15,
+        "high": 0,
+        "low": 15
+      },
+      {
+        "name": "echarts",
+        "version": "6.1.0",
+        "isDependency": false,
+        "findings": 14,
+        "high": 0,
+        "low": 14
+      },
+      {
+        "name": "readable-stream",
+        "version": "4.7.0",
+        "isDependency": false,
+        "findings": 13,
+        "high": 0,
+        "low": 13
+      },
+      {
+        "name": "cheerio",
+        "version": "1.2.0",
+        "isDependency": false,
+        "findings": 12,
+        "high": 0,
+        "low": 12
+      },
+      {
+        "name": "markdown-it",
+        "version": "14.2.0",
+        "isDependency": false,
+        "findings": 11,
+        "high": 0,
+        "low": 11
+      },
+      {
+        "name": "ws",
+        "version": "8.21.0",
+        "isDependency": false,
+        "findings": 10,
+        "high": 0,
+        "low": 10
+      },
+      {
+        "name": "htmlparser2",
+        "version": "12.0.0",
+        "isDependency": false,
+        "findings": 10,
+        "high": 0,
+        "low": 10
+      }
+    ]
+  },
+  "highConfidenceFindings": [
+    {
+      "package": "dompurify",
+      "version": "3.4.9",
+      "rule": "ban-domparser-parsefromstring",
+      "confidence": "high",
+      "file": "src/purify.ts",
+      "line": 1297
+    },
+    {
+      "package": "dompurify",
+      "version": "3.4.9",
+      "rule": "ban-element-innerhtml-assignments",
+      "confidence": "high",
+      "file": "src/purify.ts",
+      "line": 1305
+    },
+    {
+      "package": "zrender",
+      "version": "6.1.0",
+      "rule": "ban-element-innerhtml-assignments",
+      "confidence": "high",
+      "file": "src/canvas/Painter.ts",
+      "line": 280
+    },
+    {
+      "package": "zrender",
+      "version": "6.1.0",
+      "rule": "ban-element-innerhtml-assignments",
+      "confidence": "high",
+      "file": "src/canvas/Painter.ts",
+      "line": 1269
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-eval-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.core.js",
+      "line": 3695
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-eval-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.js",
+      "line": 5559
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-eval-calls",
+      "confidence": "high",
+      "file": "js/release/util.js",
+      "line": 205
+    },
+    {
+      "package": "@asamuzakjp/dom-selector",
+      "version": "8.0.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "src/js/nwsapi.js",
+      "line": 1094
+    },
+    {
+      "package": "@vue/compiler-dom",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/compiler-dom.cjs.js",
+      "line": 668
+    },
+    {
+      "package": "@vue/compiler-dom",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/compiler-dom.cjs.prod.js",
+      "line": 604
+    },
+    {
+      "package": "@vue/compiler-dom",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/compiler-dom.esm-browser.js",
+      "line": 4013
+    },
+    {
+      "package": "@vue/compiler-dom",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/compiler-dom.global.js",
+      "line": 4016
+    },
+    {
+      "package": "@vue/server-renderer",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/server-renderer.cjs.js",
+      "line": 635
+    },
+    {
+      "package": "@vue/server-renderer",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/server-renderer.cjs.prod.js",
+      "line": 363
+    },
+    {
+      "package": "abort-controller",
+      "version": "3.0.0",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/abort-controller.umd.js",
+      "line": 4
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.core.js",
+      "line": 1900
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.core.js",
+      "line": 1908
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.core.js",
+      "line": 1978
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.js",
+      "line": 274
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.js",
+      "line": 292
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.js",
+      "line": 2318
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.js",
+      "line": 2326
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.js",
+      "line": 2396
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/browser/bluebird.js",
+      "line": 4012
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/release/call_get.js",
+      "line": 18
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/release/call_get.js",
+      "line": 36
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/release/join.js",
+      "line": 13
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/release/join.js",
+      "line": 21
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/release/join.js",
+      "line": 91
+    },
+    {
+      "package": "bluebird",
+      "version": "3.7.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "js/release/promisify.js",
+      "line": 184
+    },
+    {
+      "package": "d3-dsv",
+      "version": "3.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/d3-dsv.js",
+      "line": 15
+    },
+    {
+      "package": "d3-dsv",
+      "version": "3.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "src/dsv.js",
+      "line": 8
+    },
+    {
+      "package": "depd",
+      "version": "2.0.0",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "index.js",
+      "line": 425
+    },
+    {
+      "package": "ejs",
+      "version": "6.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "ejs-v6.0.1/ejs.js",
+      "line": 98
+    },
+    {
+      "package": "ejs",
+      "version": "6.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "ejs-v6.0.1/ejs.js",
+      "line": 594
+    },
+    {
+      "package": "ejs",
+      "version": "6.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "ejs-v6.0.1/lib/cjs/ejs.js",
+      "line": 97
+    },
+    {
+      "package": "ejs",
+      "version": "6.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "ejs-v6.0.1/lib/cjs/ejs.js",
+      "line": 593
+    },
+    {
+      "package": "ejs",
+      "version": "6.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "ejs-v6.0.1/lib/esm/ejs.js",
+      "line": 109
+    },
+    {
+      "package": "ejs",
+      "version": "6.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "ejs-v6.0.1/lib/esm/ejs.js",
+      "line": 648
+    },
+    {
+      "package": "handlebars",
+      "version": "4.7.9",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/handlebars.js",
+      "line": 1074
+    },
+    {
+      "package": "handlebars",
+      "version": "4.7.9",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/handlebars.runtime.js",
+      "line": 1005
+    },
+    {
+      "package": "pug",
+      "version": "3.0.4",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "lib/index.js",
+      "line": 288
+    },
+    {
+      "package": "pug-runtime",
+      "version": "3.0.1",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "wrap.js",
+      "line": 6
+    },
+    {
+      "package": "qs",
+      "version": "6.15.2",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/qs.js",
+      "line": 79
+    },
+    {
+      "package": "uglify-js",
+      "version": "3.19.3",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "lib/ast.js",
+      "line": 64
+    },
+    {
+      "package": "uglify-js",
+      "version": "3.19.3",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "lib/mozilla-ast.js",
+      "line": 1226
+    },
+    {
+      "package": "uglify-js",
+      "version": "3.19.3",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "lib/mozilla-ast.js",
+      "line": 1233
+    },
+    {
+      "package": "uglify-js",
+      "version": "3.19.3",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "lib/propmangle.js",
+      "line": 73
+    },
+    {
+      "package": "uglify-js",
+      "version": "3.19.3",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "tools/node.js",
+      "line": 18
+    },
+    {
+      "package": "underscore",
+      "version": "1.13.8",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "amd/_setup.js",
+      "line": 11
+    },
+    {
+      "package": "underscore",
+      "version": "1.13.8",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "amd/template.js",
+      "line": 85
+    },
+    {
+      "package": "underscore",
+      "version": "1.13.8",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "cjs/_setup.js",
+      "line": 11
+    },
+    {
+      "package": "vue",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/vue.cjs.js",
+      "line": 71
+    },
+    {
+      "package": "vue",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/vue.cjs.prod.js",
+      "line": 57
+    },
+    {
+      "package": "vue",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/vue.esm-browser.prod.js",
+      "line": 13
+    },
+    {
+      "package": "vue",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/vue.esm-bundler.js",
+      "line": 65
+    },
+    {
+      "package": "vue",
+      "version": "3.5.38",
+      "rule": "ban-function-calls",
+      "confidence": "high",
+      "file": "dist/vue.global.prod.js",
+      "line": 13
+    }
+  ],
+  "packages": [
+    {
+      "name": "bluebird",
+      "version": "3.7.2",
+      "isDependency": false,
+      "files": 39,
+      "high": 18,
+      "low": 5
+    },
+    {
+      "name": "ejs",
+      "version": "6.0.1",
+      "isDependency": false,
+      "files": 9,
+      "high": 6,
+      "low": 3
+    },
+    {
+      "name": "vue",
+      "version": "3.5.38",
+      "isDependency": false,
+      "files": 22,
+      "high": 5,
+      "low": 76
+    },
+    {
+      "name": "uglify-js",
+      "version": "3.19.3",
+      "isDependency": true,
+      "files": 13,
+      "high": 5,
+      "low": 0
+    },
+    {
+      "name": "@vue/compiler-dom",
+      "version": "3.5.38",
+      "isDependency": true,
+      "files": 8,
+      "high": 4,
+      "low": 10
+    },
+    {
+      "name": "underscore",
+      "version": "1.13.8",
+      "isDependency": false,
+      "files": 200,
+      "high": 3,
+      "low": 0
+    },
+    {
+      "name": "zrender",
+      "version": "6.1.0",
+      "isDependency": true,
+      "files": 200,
+      "high": 2,
+      "low": 67
+    },
+    {
+      "name": "handlebars",
+      "version": "4.7.9",
+      "isDependency": false,
+      "files": 103,
+      "high": 2,
+      "low": 43
+    },
+    {
+      "name": "dompurify",
+      "version": "3.4.9",
+      "isDependency": false,
+      "files": 10,
+      "high": 2,
+      "low": 35
+    },
+    {
+      "name": "@vue/server-renderer",
+      "version": "3.5.38",
+      "isDependency": true,
+      "files": 6,
+      "high": 2,
+      "low": 28
+    },
+    {
+      "name": "d3-dsv",
+      "version": "3.0.1",
+      "isDependency": true,
+      "files": 9,
+      "high": 2,
+      "low": 0
+    },
+    {
+      "name": "depd",
+      "version": "2.0.0",
+      "isDependency": true,
+      "files": 2,
+      "high": 1,
+      "low": 1
+    },
+    {
+      "name": "qs",
+      "version": "6.15.2",
+      "isDependency": false,
+      "files": 7,
+      "high": 1,
+      "low": 0
+    },
+    {
+      "name": "pug",
+      "version": "3.0.4",
+      "isDependency": false,
+      "files": 2,
+      "high": 1,
+      "low": 0
+    },
+    {
+      "name": "@asamuzakjp/dom-selector",
+      "version": "8.0.2",
+      "isDependency": true,
+      "files": 8,
+      "high": 1,
+      "low": 0
+    },
+    {
+      "name": "abort-controller",
+      "version": "3.0.0",
+      "isDependency": true,
+      "files": 7,
+      "high": 1,
+      "low": 0
+    },
+    {
+      "name": "pug-runtime",
+      "version": "3.0.1",
+      "isDependency": true,
+      "files": 6,
+      "high": 1,
+      "low": 0
+    },
+    {
+      "name": "esrap",
+      "version": "2.2.11",
+      "isDependency": true,
+      "files": 4,
+      "high": 0,
+      "low": 316
+    },
+    {
+      "name": "jquery",
+      "version": "4.0.0",
+      "isDependency": false,
+      "files": 147,
+      "high": 0,
+      "low": 228
+    },
+    {
+      "name": "@vue/runtime-dom",
+      "version": "3.5.38",
+      "isDependency": true,
+      "files": 6,
+      "high": 0,
+      "low": 78
+    },
+    {
+      "name": "saxes",
+      "version": "6.0.0",
+      "isDependency": true,
+      "files": 1,
+      "high": 0,
+      "low": 55
+    },
+    {
+      "name": "undici",
+      "version": "8.4.1",
+      "isDependency": true,
+      "files": 112,
+      "high": 0,
+      "low": 53
+    },
+    {
+      "name": "react-dom",
+      "version": "19.2.7",
+      "isDependency": false,
+      "files": 27,
+      "high": 0,
+      "low": 40
+    },
+    {
+      "name": "marked",
+      "version": "18.0.5",
+      "isDependency": false,
+      "files": 4,
+      "high": 0,
+      "low": 33
+    },
+    {
+      "name": "shelljs",
+      "version": "0.10.0",
+      "isDependency": false,
+      "files": 38,
+      "high": 0,
+      "low": 32
+    },
+    {
+      "name": "preact",
+      "version": "10.29.2",
+      "isDependency": false,
+      "files": 78,
+      "high": 0,
+      "low": 30
+    },
+    {
+      "name": "parse5",
+      "version": "8.0.1",
+      "isDependency": false,
+      "files": 15,
+      "high": 0,
+      "low": 28
+    },
+    {
+      "name": "axios",
+      "version": "1.17.0",
+      "isDependency": false,
+      "files": 71,
+      "high": 0,
+      "low": 26
+    },
+    {
+      "name": "d3-selection",
+      "version": "3.0.0",
+      "isDependency": true,
+      "files": 55,
+      "high": 0,
+      "low": 24
+    },
+    {
+      "name": "argparse",
+      "version": "2.0.1",
+      "isDependency": true,
+      "files": 3,
+      "high": 0,
+      "low": 21
+    },
+    {
+      "name": "iconv-lite",
+      "version": "0.7.2",
+      "isDependency": false,
+      "files": 14,
+      "high": 0,
+      "low": 19
+    },
+    {
+      "name": "chart.js",
+      "version": "4.5.1",
+      "isDependency": false,
+      "files": 9,
+      "high": 0,
+      "low": 17
+    },
+    {
+      "name": "@jridgewell/sourcemap-codec",
+      "version": "1.5.5",
+      "isDependency": true,
+      "files": 14,
+      "high": 0,
+      "low": 16
+    },
+    {
+      "name": "styled-components",
+      "version": "6.4.2",
+      "isDependency": false,
+      "files": 9,
+      "high": 0,
+      "low": 15
+    },
+    {
+      "name": "echarts",
+      "version": "6.1.0",
+      "isDependency": false,
+      "files": 200,
+      "high": 0,
+      "low": 14
+    },
+    {
+      "name": "readable-stream",
+      "version": "4.7.0",
+      "isDependency": false,
+      "files": 32,
+      "high": 0,
+      "low": 13
+    },
+    {
+      "name": "cheerio",
+      "version": "1.2.0",
+      "isDependency": false,
+      "files": 69,
+      "high": 0,
+      "low": 12
+    },
+    {
+      "name": "markdown-it",
+      "version": "14.2.0",
+      "isDependency": false,
+      "files": 55,
+      "high": 0,
+      "low": 11
+    },
+    {
+      "name": "ws",
+      "version": "8.21.0",
+      "isDependency": false,
+      "files": 16,
+      "high": 0,
+      "low": 10
+    },
+    {
+      "name": "htmlparser2",
+      "version": "12.0.0",
+      "isDependency": false,
+      "files": 10,
+      "high": 0,
+      "low": 10
+    },
+    {
+      "name": "d3-transition",
+      "version": "3.0.1",
+      "isDependency": true,
+      "files": 30,
+      "high": 0,
+      "low": 10
+    },
+    {
+      "name": "minipass",
+      "version": "7.1.3",
+      "isDependency": true,
+      "files": 2,
+      "high": 0,
+      "low": 10
+    },
+    {
+      "name": "request",
+      "version": "2.88.2",
+      "isDependency": false,
+      "files": 13,
+      "high": 0,
+      "low": 9
+    },
+    {
+      "name": "three",
+      "version": "0.184.0",
+      "isDependency": false,
+      "files": 200,
+      "high": 0,
+      "low": 9
+    },
+    {
+      "name": "date-fns",
+      "version": "4.4.0",
+      "isDependency": false,
+      "files": 200,
+      "high": 0,
+      "low": 8
+    },
+    {
+      "name": "@emotion/cache",
+      "version": "11.14.0",
+      "isDependency": true,
+      "files": 32,
+      "high": 0,
+      "low": 8
+    },
+    {
+      "name": "path-scurry",
+      "version": "2.0.2",
+      "isDependency": true,
+      "files": 2,
+      "high": 0,
+      "low": 8
+    },
+    {
+      "name": "jsdom",
+      "version": "29.1.1",
+      "isDependency": false,
+      "files": 200,
+      "high": 0,
+      "low": 7
+    },
+    {
+      "name": "string_decoder",
+      "version": "1.3.0",
+      "isDependency": true,
+      "files": 1,
+      "high": 0,
+      "low": 7
+    },
+    {
+      "name": "sanitize-html",
+      "version": "2.17.5",
+      "isDependency": false,
+      "files": 1,
+      "high": 0,
+      "low": 6
+    },
+    {
+      "name": "d3-hierarchy",
+      "version": "3.1.2",
+      "isDependency": true,
+      "files": 35,
+      "high": 0,
+      "low": 6
+    },
+    {
+      "name": "parse5-htmlparser2-tree-adapter",
+      "version": "8.0.1",
+      "isDependency": true,
+      "files": 1,
+      "high": 0,
+      "low": 6
+    },
+    {
+      "name": "got",
+      "version": "15.0.5",
+      "isDependency": false,
+      "files": 23,
+      "high": 0,
+      "low": 5
+    },
+    {
+      "name": "d3-fetch",
+      "version": "3.0.1",
+      "isDependency": true,
+      "files": 9,
+      "high": 0,
+      "low": 5
+    },
+    {
+      "name": "commander",
+      "version": "15.0.0",
+      "isDependency": false,
+      "files": 7,
+      "high": 0,
+      "low": 4
+    },
+    {
+      "name": "through2",
+      "version": "5.0.1",
+      "isDependency": false,
+      "files": 3,
+      "high": 0,
+      "low": 4
+    },
+    {
+      "name": "mime",
+      "version": "4.1.0",
+      "isDependency": false,
+      "files": 13,
+      "high": 0,
+      "low": 4
+    },
+    {
+      "name": "domhandler",
+      "version": "6.0.1",
+      "isDependency": false,
+      "files": 2,
+      "high": 0,
+      "low": 4
+    },
+    {
+      "name": "svelte",
+      "version": "5.56.3",
+      "isDependency": false,
+      "files": 200,
+      "high": 0,
+      "low": 4
+    },
+    {
+      "name": "postcss",
+      "version": "8.5.15",
+      "isDependency": true,
+      "files": 30,
+      "high": 0,
+      "low": 4
+    },
+    {
+      "name": "execa",
+      "version": "9.6.1",
+      "isDependency": false,
+      "files": 106,
+      "high": 0,
+      "low": 3
+    },
+    {
+      "name": "follow-redirects",
+      "version": "1.16.0",
+      "isDependency": false,
+      "files": 4,
+      "high": 0,
+      "low": 3
+    },
+    {
+      "name": "buffer",
+      "version": "6.0.3",
+      "isDependency": true,
+      "files": 1,
+      "high": 0,
+      "low": 3
+    },
+    {
+      "name": "magic-string",
+      "version": "0.30.21",
+      "isDependency": true,
+      "files": 4,
+      "high": 0,
+      "low": 3
+    },
+    {
+      "name": "nanoid",
+      "version": "5.1.11",
+      "isDependency": false,
+      "files": 6,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "prop-types",
+      "version": "15.8.1",
+      "isDependency": false,
+      "files": 8,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "glob",
+      "version": "13.0.6",
+      "isDependency": false,
+      "files": 14,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "fs-extra",
+      "version": "11.3.5",
+      "isDependency": false,
+      "files": 29,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "d3-quadtree",
+      "version": "3.0.1",
+      "isDependency": true,
+      "files": 16,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "d3-shape",
+      "version": "3.2.0",
+      "isDependency": true,
+      "files": 61,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "encoding-sniffer",
+      "version": "1.0.2",
+      "isDependency": true,
+      "files": 4,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "https-proxy-agent",
+      "version": "9.1.0",
+      "isDependency": true,
+      "files": 2,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "linkify-it",
+      "version": "5.0.1",
+      "isDependency": true,
+      "files": 3,
+      "high": 0,
+      "low": 2
+    },
+    {
+      "name": "debug",
+      "version": "4.4.3",
+      "isDependency": false,
+      "files": 4,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "semver",
+      "version": "7.8.4",
+      "isDependency": false,
+      "files": 49,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "meow",
+      "version": "14.1.0",
+      "isDependency": false,
+      "files": 6,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "fast-glob",
+      "version": "3.3.3",
+      "isDependency": false,
+      "files": 26,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "node-fetch",
+      "version": "3.3.2",
+      "isDependency": false,
+      "files": 13,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "express",
+      "version": "5.2.1",
+      "isDependency": false,
+      "files": 7,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "raw-body",
+      "version": "3.0.2",
+      "isDependency": false,
+      "files": 1,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "entities",
+      "version": "8.0.0",
+      "isDependency": false,
+      "files": 22,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "combined-stream",
+      "version": "1.0.8",
+      "isDependency": true,
+      "files": 1,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "fetch-blob",
+      "version": "4.0.0",
+      "isDependency": true,
+      "files": 3,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "http2-wrapper",
+      "version": "2.2.1",
+      "isDependency": true,
+      "files": 22,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "parse5-parser-stream",
+      "version": "8.0.0",
+      "isDependency": true,
+      "files": 1,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "parseurl",
+      "version": "1.3.3",
+      "isDependency": true,
+      "files": 1,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "pug-parser",
+      "version": "6.0.0",
+      "isDependency": true,
+      "files": 2,
+      "high": 0,
+      "low": 1
+    },
+    {
+      "name": "source-map",
+      "version": "0.7.6",
+      "isDependency": true,
+      "files": 14,
+      "high": 0,
+      "low": 1
+    }
+  ]
+}
