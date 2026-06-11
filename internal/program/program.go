@@ -43,12 +43,18 @@ type parseConfigHost struct {
 	cwd string
 }
 
-func (h *parseConfigHost) FS() vfs.FS              { return h.fs }
+func (h *parseConfigHost) FS() vfs.FS                  { return h.fs }
 func (h *parseConfigHost) GetCurrentDirectory() string { return h.cwd }
 
 // New builds a typed program over the given files. It returns nil if a typed
-// program cannot be constructed; callers should then process untyped.
-func New(opts Options) *Program {
+// program cannot be constructed (including on an internal tsgo panic);
+// callers should then process untyped.
+func New(opts Options) (prog *Program) {
+	defer func() {
+		if r := recover(); r != nil {
+			prog = nil
+		}
+	}()
 	if len(opts.Files) == 0 {
 		return nil
 	}
@@ -67,16 +73,16 @@ func New(opts Options) *Program {
 
 	configJSON := map[string]any{
 		"compilerOptions": map[string]any{
-			"allowJs":         true,
-			"checkJs":         false,
-			"noEmit":          true,
-			"lib":             libs,
-			"target":          "esnext",
-			"module":          "esnext",
-			"moduleResolution": "bundler",
+			"allowJs":                    true,
+			"checkJs":                    false,
+			"noEmit":                     true,
+			"lib":                        libs,
+			"target":                     "esnext",
+			"module":                     "esnext",
+			"moduleResolution":           "bundler",
 			"allowImportingTsExtensions": true,
-			"skipLibCheck":    true,
-			"noResolve":       false,
+			"skipLibCheck":               true,
+			"noResolve":                  false,
 		},
 		"files": opts.Files,
 	}

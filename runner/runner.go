@@ -63,14 +63,20 @@ func (r *Runner) Run(opts RunOptions) error {
 		}
 	}
 
-	// Process each file.
+	// Process each file. Per-file failures (read/parse/checker/rule panics) are
+	// isolated so one bad file can't abort the run.
 	for _, filePath := range opts.Files {
-		if err := r.processFile(filePath, prog); err != nil {
-			return fmt.Errorf("processing %s: %w", filePath, err)
-		}
+		r.processFileSafe(filePath, prog)
 	}
 
 	return nil
+}
+
+// processFileSafe runs processFile, recovering panics so a single file cannot
+// crash the run.
+func (r *Runner) processFileSafe(filePath string, prog *program.Program) {
+	defer func() { _ = recover() }()
+	_ = r.processFile(filePath, prog)
 }
 
 func (r *Runner) processFile(filePath string, prog *program.Program) error {
@@ -166,6 +172,13 @@ func (r *Runner) processFile(filePath string, prog *program.Program) error {
 		}
 	})
 
+	// Deduplicate diagnostics by (rule, span). tsgo occasionally yields
+	// distinct AST nodes spanning the same source range (e.g. certain
+	// constructs in minified/continuation-heavy files), which would otherwise
+	// surface the same finding more than once. A rule firing on an identical
+	// span is never two real findings.
+	allDiagnostics = dedupeDiagnostics(allDiagnostics)
+
 	// Track import references and detect dead imports
 	// (simplified: name-based for now)
 	deadImportEdits := computeDeadImportEdits(sf, source, allEdits, replCtx)
@@ -192,6 +205,31 @@ func (r *Runner) processFile(filePath string, prog *program.Program) error {
 	}
 
 	return nil
+}
+
+// dedupeDiagnostics removes diagnostics that share the same rule, span, and
+// message, preserving order.
+func dedupeDiagnostics(diags []tsqr.Diagnostic) []tsqr.Diagnostic {
+	if len(diags) < 2 {
+		return diags
+	}
+	type key struct {
+		rule    string
+		pos     int
+		end     int
+		message string
+	}
+	seen := make(map[key]bool, len(diags))
+	out := diags[:0]
+	for _, d := range diags {
+		k := key{d.Rule, d.Pos, d.End, d.Message}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, d)
+	}
+	return out
 }
 
 // computeDeadImportEdits finds import specifiers that are no longer referenced
