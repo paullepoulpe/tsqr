@@ -1,4 +1,4 @@
-no_fix_html.ts:1:1: error[ban-element-innerhtml-assignments]: Assigning directly to Element#innerHTML can result in XSS vulnerabilities.
+no_fix_html.ts:2:1: error[ban-element-innerhtml-assignments]: Assigning directly to Element#innerHTML can result in XSS vulnerabilities.
 
-  1 | el.innerHTML = "<b>bold</b>";
+  2 | el.innerHTML = "<b>bold</b>";
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

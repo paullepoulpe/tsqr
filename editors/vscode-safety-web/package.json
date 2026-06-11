@@ -1,0 +1,51 @@
+{
+  "name": "safety-web",
+  "displayName": "safety-web",
+  "description": "Detect unsafe web APIs (XSS sinks) in TypeScript/JavaScript via the safety-web language server.",
+  "version": "0.1.0",
+  "publisher": "safety-web",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "safety-web",
+      "properties": {
+        "safety-web.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the safety-web binary. If empty, the extension looks in node_modules/.bin and on PATH."
+        },
+        "safety-web.tsconfig": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "tsconfig paths forwarded to the server for type-aware (high-confidence) checking."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.4.0"
+  }
+}

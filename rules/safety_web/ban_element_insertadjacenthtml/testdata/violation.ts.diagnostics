@@ -1,4 +1,4 @@
-violation.ts:1:1: error[ban-element-insertadjacenthtml]: Do not use Element#insertAdjacentHTML, as this can lead to XSS.
+violation.ts:2:1: error[ban-element-insertadjacenthtml]: Do not use Element#insertAdjacentHTML, as this can lead to XSS.
 
-  1 | el.insertAdjacentHTML("beforeend", "<div>hi</div>");
+  2 | el.insertAdjacentHTML("beforeend", "<div>hi</div>");
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

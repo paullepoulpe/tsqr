@@ -1,4 +1,4 @@
-violation.ts:1:1: error[ban-trustedtypes-createpolicy]: Creating a Trusted Types policy requires a security review.
+violation.ts:2:1: warning[ban-trustedtypes-createpolicy]: Creating a Trusted Types policy requires a security review.
 
-  1 | trustedTypes.createPolicy("default", { createHTML: (s) => s });
+  2 | trustedTypes.createPolicy("default", { createHTML: (s) => s });
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

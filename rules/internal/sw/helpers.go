@@ -7,12 +7,13 @@ import (
 	"github.com/paullepoulpe/tsqr"
 )
 
-// ReportTyped reports msg anchored at node, with confidence determined by
-// whether full type information was available: high (error) on typed files,
-// low (warning) when the rule fired by pattern alone. Use this for rules whose
-// precision depends on a receiver type check (CouldBe).
-func ReportTyped(ctx *tsqr.RuleContext, node *ast.Node, msg string) {
-	if ctx.HasFullTypes() {
+// Report emits msg anchored at node as a high-confidence (error) diagnostic
+// when confident is true, or low-confidence (warning) otherwise. For
+// receiver-type rules, pass the receiver CouldBe's Confident() so that only a
+// type-confirmed receiver yields a high-confidence finding; degraded matches
+// (any-typed receivers, missing DOM lib, untyped files) stay low.
+func Report(ctx *tsqr.RuleContext, node *ast.Node, msg string, confident bool) {
+	if confident {
 		ctx.Report(node, msg)
 	} else {
 		ctx.ReportLowConfidence(node, msg)

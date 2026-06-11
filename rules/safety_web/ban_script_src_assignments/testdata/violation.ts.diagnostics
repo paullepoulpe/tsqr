@@ -1,4 +1,4 @@
-violation.ts:1:1: error[ban-script-src-assignments]: Do not assign variables to HTMLScriptElement#src, as this can lead to XSS.
+violation.ts:2:1: error[ban-script-src-assignments]: Do not assign variables to HTMLScriptElement#src, as this can lead to XSS.
 
-  1 | script.src = "https://evil.com/xss.js";
+  2 | script.src = "https://evil.com/xss.js";
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

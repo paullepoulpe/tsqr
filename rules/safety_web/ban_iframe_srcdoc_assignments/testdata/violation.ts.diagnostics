@@ -1,4 +1,4 @@
-violation.ts:1:1: error[ban-iframe-srcdoc-assignments]: Assigning directly to HTMLIFrameElement#srcdoc can result in XSS vulnerabilities.
+violation.ts:2:1: error[ban-iframe-srcdoc-assignments]: Assigning directly to HTMLIFrameElement#srcdoc can result in XSS vulnerabilities.
 
-  1 | iframe.srcdoc = "<h1>Hello</h1>";
+  2 | iframe.srcdoc = "<h1>Hello</h1>";
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

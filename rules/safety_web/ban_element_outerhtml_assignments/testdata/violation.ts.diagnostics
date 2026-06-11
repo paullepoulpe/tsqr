@@ -1,4 +1,4 @@
-violation.ts:1:1: error[ban-element-outerhtml-assignments]: Assigning directly to Element#outerHTML can result in XSS vulnerabilities.
+violation.ts:2:1: error[ban-element-outerhtml-assignments]: Assigning directly to Element#outerHTML can result in XSS vulnerabilities.
 
-  1 | el.outerHTML = "<span>replaced</span>";
+  2 | el.outerHTML = "<span>replaced</span>";
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

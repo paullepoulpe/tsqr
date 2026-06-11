@@ -10,110 +10,73 @@ import (
 
 // These rules ban dangerous methods. Precision depends on the receiver's type,
 // so they declare RequireTypes(WhenAvailable), gate the receiver on CouldBe,
-// and report high confidence on typed files / low confidence otherwise.
+// and report high confidence only when the receiver type is confirmed.
+
+// banMethod is the common shape: ban recv.<method>(...) where recv could be T.
+func banMethod(r tsqr.Rule, name, typeName, message string) {
+	r.RequireTypes(tsqr.WhenAvailable)
+	recv := &sw.CouldBe{TypeName: typeName}
+	obj := &tsqr.Capture{Constraint: recv}
+	args := &tsqr.CaptureVariadic{}
+	sw.OnPropertyCall(r, name, obj, args, func(ctx *tsqr.RuleContext) {
+		sw.Report(ctx, ctx.Node(), message, recv.Confident())
+	})
+}
 
 // BanDocumentWriteCalls bans Document#write.
 func BanDocumentWriteCalls(r tsqr.Rule) {
 	r.SetName("ban-document-write-calls")
 	r.SetDescription("Do not use Document#write")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Document"}}
-	args := &tsqr.CaptureVariadic{}
-	sw.OnPropertyCall(r, "write", obj, args, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Do not use Document#write, as this can lead to XSS.")
-	})
+	banMethod(r, "write", "Document", "Do not use Document#write, as this can lead to XSS.")
 }
 
 // BanDocumentWritelnCalls bans Document#writeln.
 func BanDocumentWritelnCalls(r tsqr.Rule) {
 	r.SetName("ban-document-writeln-calls")
 	r.SetDescription("Do not use Document#writeln")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Document"}}
-	args := &tsqr.CaptureVariadic{}
-	sw.OnPropertyCall(r, "writeln", obj, args, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Do not use Document#writeln, as this can lead to XSS.")
-	})
+	banMethod(r, "writeln", "Document", "Do not use Document#writeln, as this can lead to XSS.")
 }
 
 // BanDOMParserParseFromString bans DOMParser#parseFromString.
 func BanDOMParserParseFromString(r tsqr.Rule) {
 	r.SetName("ban-domparser-parsefromstring")
 	r.SetDescription("Do not use DOMParser#parseFromString with untrusted input")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "DOMParser"}}
-	args := &tsqr.CaptureVariadic{}
-	sw.OnPropertyCall(r, "parseFromString", obj, args, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Using DOMParser#parseFromString to parse untrusted input into DOM elements can lead to XSS.")
-	})
+	banMethod(r, "parseFromString", "DOMParser", "Using DOMParser#parseFromString to parse untrusted input into DOM elements can lead to XSS.")
 }
 
 // BanElementInsertAdjacentHTML bans Element#insertAdjacentHTML.
 func BanElementInsertAdjacentHTML(r tsqr.Rule) {
 	r.SetName("ban-element-insertadjacenthtml")
 	r.SetDescription("Do not use Element#insertAdjacentHTML")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Element"}}
-	args := &tsqr.CaptureVariadic{}
-	sw.OnPropertyCall(r, "insertAdjacentHTML", obj, args, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Do not use Element#insertAdjacentHTML, as this can lead to XSS.")
-	})
+	banMethod(r, "insertAdjacentHTML", "Element", "Do not use Element#insertAdjacentHTML, as this can lead to XSS.")
 }
 
 // BanRangeCreateContextualFragment bans Range#createContextualFragment.
 func BanRangeCreateContextualFragment(r tsqr.Rule) {
 	r.SetName("ban-range-createcontextualfragment")
 	r.SetDescription("Do not use Range#createContextualFragment")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Range"}}
-	args := &tsqr.CaptureVariadic{}
-	sw.OnPropertyCall(r, "createContextualFragment", obj, args, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Do not use Range#createContextualFragment, as this can lead to XSS.")
-	})
+	banMethod(r, "createContextualFragment", "Range", "Do not use Range#createContextualFragment, as this can lead to XSS.")
 }
 
 // BanScriptAppendChildCalls bans HTMLScriptElement#appendChild.
 func BanScriptAppendChildCalls(r tsqr.Rule) {
 	r.SetName("ban-script-appendchild-calls")
 	r.SetDescription("Do not use HTMLScriptElement#appendChild")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "HTMLScriptElement"}}
-	arg := &tsqr.Capture{}
-	sw.OnPropertyCall(r, "appendChild", obj, arg, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Do not use HTMLScriptElement#appendChild because it is similar to eval and can cause code-injection security vulnerabilities.")
-	})
+	banMethod(r, "appendChild", "HTMLScriptElement", "Do not use HTMLScriptElement#appendChild because it is similar to eval and can cause code-injection security vulnerabilities.")
 }
 
 // BanServiceWorkerContainerRegister bans ServiceWorkerContainer#register.
 func BanServiceWorkerContainerRegister(r tsqr.Rule) {
 	r.SetName("ban-serviceworkercontainer-register")
 	r.SetDescription("Do not use ServiceWorkerContainer#register")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "ServiceWorkerContainer"}}
-	args := &tsqr.CaptureVariadic{}
-	sw.OnPropertyCall(r, "register", obj, args, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Do not use ServiceWorkerContainer#register, as this can lead to XSS.")
-	})
+	banMethod(r, "register", "ServiceWorkerContainer", "Do not use ServiceWorkerContainer#register, as this can lead to XSS.")
 }
 
 // BanTrustedTypesCreatePolicy bans TrustedTypePolicyFactory#createPolicy.
 func BanTrustedTypesCreatePolicy(r tsqr.Rule) {
 	r.SetName("ban-trustedtypes-createpolicy")
 	r.SetDescription("Creating Trusted Types policies requires security review")
-	r.RequireTypes(tsqr.WhenAvailable)
-
-	obj := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "TrustedTypePolicyFactory"}}
-	args := &tsqr.CaptureVariadic{}
-	sw.OnPropertyCall(r, "createPolicy", obj, args, func(ctx *tsqr.RuleContext) {
-		sw.ReportTyped(ctx, ctx.Node(), "Creating a Trusted Types policy requires a security review.")
-	})
+	banMethod(r, "createPolicy", "TrustedTypePolicyFactory", "Creating a Trusted Types policy requires a security review.")
 }
 
 // BanElementSetAttribute bans Element#setAttribute / setAttributeNS with
@@ -123,10 +86,10 @@ func BanElementSetAttribute(r tsqr.Rule) {
 	r.SetDescription("Do not use Element#setAttribute with security-sensitive attributes")
 	r.RequireTypes(tsqr.WhenAvailable)
 
-	report := func(ctx *tsqr.RuleContext, attr *ast.Node) {
+	report := func(ctx *tsqr.RuleContext, attr *ast.Node, confident bool) {
 		if attr.Kind == ast.KindStringLiteral || attr.Kind == ast.KindNoSubstitutionTemplateLiteral {
 			if isSensitiveAttribute(attr.Text()) {
-				sw.ReportTyped(ctx, ctx.Node(), "Do not use Element#setAttribute with security-sensitive attributes, as this can lead to XSS.")
+				sw.Report(ctx, ctx.Node(), "Do not use Element#setAttribute with security-sensitive attributes, as this can lead to XSS.", confident)
 			}
 			return
 		}
@@ -134,20 +97,22 @@ func BanElementSetAttribute(r tsqr.Rule) {
 		ctx.ReportLowConfidence(ctx.Node(), "Avoid Element#setAttribute with a non-literal attribute name; security-sensitive attributes can lead to XSS.")
 	}
 
-	obj1 := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Element"}}
+	recv1 := &sw.CouldBe{TypeName: "Element"}
+	obj1 := &tsqr.Capture{Constraint: recv1}
 	args1 := &tsqr.CaptureVariadic{}
 	sw.OnPropertyCall(r, "setAttribute", obj1, args1, func(ctx *tsqr.RuleContext) {
 		if n := args1.Nodes(); len(n) > 0 {
-			report(ctx, n[0])
+			report(ctx, n[0], recv1.Confident())
 		}
 	})
 
-	obj2 := &tsqr.Capture{Constraint: &sw.CouldBe{TypeName: "Element"}}
+	recv2 := &sw.CouldBe{TypeName: "Element"}
+	obj2 := &tsqr.Capture{Constraint: recv2}
 	args2 := &tsqr.CaptureVariadic{}
 	sw.OnPropertyCall(r, "setAttributeNS", obj2, args2, func(ctx *tsqr.RuleContext) {
 		// setAttributeNS(namespace, qualifiedName, value): attribute is arg 1.
 		if n := args2.Nodes(); len(n) > 1 {
-			report(ctx, n[1])
+			report(ctx, n[1], recv2.Confident())
 		}
 	})
 }

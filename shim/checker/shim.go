@@ -15,6 +15,12 @@ type (
 	TypeFlags = checker.TypeFlags
 )
 
+// Type flags used to detect non-informative receiver types.
+const (
+	TypeFlagsAny     = checker.TypeFlagsAny
+	TypeFlagsUnknown = checker.TypeFlagsUnknown
+)
+
 // IsTypeAssignableTo bridges the unexported (*Checker).isTypeAssignableTo.
 // It reports whether source is assignable to target.
 //

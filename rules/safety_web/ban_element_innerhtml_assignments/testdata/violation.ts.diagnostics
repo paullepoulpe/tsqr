@@ -1,4 +1,4 @@
-violation.ts:1:1: error[ban-element-innerhtml-assignments]: Assigning directly to Element#innerHTML can result in XSS vulnerabilities.
+violation.ts:2:1: error[ban-element-innerhtml-assignments]: Assigning directly to Element#innerHTML can result in XSS vulnerabilities.
 
-  1 | el.innerHTML = "<div>xss</div>";
+  2 | el.innerHTML = "<div>xss</div>";
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
