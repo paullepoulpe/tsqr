@@ -7,12 +7,22 @@ import (
 // Capture is a Matcher that always matches and stores the matched node.
 // It also implements Replacement, emitting the node's original source text.
 type Capture struct {
+	// Constraint, when set, must also match for the capture to succeed. This
+	// expresses "capture this node, but only if it satisfies X" — e.g. a
+	// receiver capture gated on a type check.
+	Constraint Matcher
+
 	node       *ast.Node
 	sourceFile *ast.SourceFile
 }
 
-// Match always returns true and stores the matched node.
+// Match stores and returns the matched node, subject to Constraint. The node
+// is recorded only when the constraint passes, so a rejected match leaves no
+// stale state.
 func (c *Capture) Match(ctx *MatchContext, node *ast.Node) bool {
+	if c.Constraint != nil && !c.Constraint.Match(ctx, node) {
+		return false
+	}
 	c.node = node
 	c.sourceFile = ctx.SourceFile()
 	return true

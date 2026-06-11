@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/microsoft/typescript-go/shim/ast"
+	"github.com/microsoft/typescript-go/shim/checker"
 	"github.com/microsoft/typescript-go/shim/core"
 	"github.com/microsoft/typescript-go/shim/parser"
 	"github.com/paullepoulpe/tsqr/internal"
+	"github.com/paullepoulpe/tsqr/internal/program"
 )
 
 var updateSnapshots = flag.Bool("update", false, "update snapshot files")
@@ -65,20 +67,37 @@ func testRuleOnFile(t *testing.T, ruleFunc RuleFunc, inputPath, expectedPath, di
 	}
 	source := string(inputBytes)
 
-	// Parse
-	scriptKind := core.GetScriptKindFromFileName(inputPath)
-	if scriptKind == core.ScriptKindUnknown {
-		scriptKind = core.ScriptKindTS
+	// Build a typed program over the fixture so type-aware rules exercise the
+	// real (high-confidence) path. Falls back to untyped parsing if unavailable.
+	var sf *ast.SourceFile
+	var chk *checker.Checker
+	if prog := program.New(program.Options{RootDir: filepath.Dir(inputPath), Files: []string{inputPath}}); prog != nil {
+		defer prog.Close()
+		if psf := prog.SourceFile(inputPath); psf != nil {
+			sf = psf
+			chk = prog.Checker()
+		}
 	}
-	parseOpts := ast.SourceFileParseOptions{
-		FileName: inputPath,
+	if sf == nil {
+		scriptKind := core.GetScriptKindFromFileName(inputPath)
+		if scriptKind == core.ScriptKindUnknown {
+			scriptKind = core.ScriptKindTS
+		}
+		parseOpts := ast.SourceFileParseOptions{
+			FileName: inputPath,
+		}
+		sf = parser.ParseSourceFile(parseOpts, source, scriptKind)
+		ast.SetParentInChildren(sf.AsNode())
 	}
-	sf := parser.ParseSourceFile(parseOpts, source, scriptKind)
-	ast.SetParentInChildren(sf.AsNode())
 
-	// Build import map and context
+	// Build import map and context (typed when a checker is available).
 	importMap := internal.BuildImportMap(sf)
-	matchCtx := NewMatchContext(sf, importMap)
+	var matchCtx *MatchContext
+	if chk != nil {
+		matchCtx = NewTypedMatchContext(sf, importMap, chk)
+	} else {
+		matchCtx = NewMatchContext(sf, importMap)
+	}
 
 	// Set up rule
 	executor := NewRuleExecutor(matchCtx)
