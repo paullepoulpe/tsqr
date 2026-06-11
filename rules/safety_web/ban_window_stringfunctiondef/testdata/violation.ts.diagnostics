@@ -3,7 +3,7 @@ violation.ts:1:1: error[ban-window-stringfunctiondef]: Do not use setTimeout wit
   1 | setTimeout("alert(1)", 1000);
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-violation.ts:1:30: error[ban-window-stringfunctiondef]: Do not use setInterval with a string argument, as this can cause code-injection security vulnerabilities.
+violation.ts:2:1: error[ban-window-stringfunctiondef]: Do not use setInterval with a string argument, as this can cause code-injection security vulnerabilities.
 
-  1 | setTimeout("alert(1)", 1000);
-                                   
+  2 | setInterval("doSomething()", 500);
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

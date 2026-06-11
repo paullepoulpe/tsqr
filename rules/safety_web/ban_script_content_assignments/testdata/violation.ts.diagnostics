@@ -3,12 +3,12 @@ violation.ts:1:1: error[ban-script-content-assignments]: Do not assign values to
   1 | script.text = "alert(1)";
       ^^^^^^^^^^^^^^^^^^^^^^^^
 
-violation.ts:1:26: error[ban-script-content-assignments]: Do not assign values to HTMLScriptElement#textContent, as this can lead to XSS.
-
-  1 | script.text = "alert(1)";
-                               
-
-violation.ts:2:33: error[ban-script-content-assignments]: Do not assign values to HTMLScriptElement#innerText, as this can lead to XSS.
+violation.ts:2:1: error[ban-script-content-assignments]: Do not assign values to HTMLScriptElement#textContent, as this can lead to XSS.
 
   2 | script.textContent = "alert(2)";
-                                      
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+violation.ts:3:1: error[ban-script-content-assignments]: Do not assign values to HTMLScriptElement#innerText, as this can lead to XSS.
+
+  3 | script.innerText = "alert(3)";
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

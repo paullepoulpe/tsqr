@@ -1,4 +1,4 @@
-aliased.ts:1:44: error[migrate-logger]: Use new-logger instead
+aliased.ts:3:1: error[migrate-logger]: Use new-logger instead
 
-  1 | import { log as oldLog } from "old-logger";
-                                                 
+  3 | oldLog("hello");
+      ^^^^^^^^^^^^^^^

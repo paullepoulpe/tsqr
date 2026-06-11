@@ -1,4 +1,4 @@
-violation.ts:1:10: error[ban-worker-calls]: Constructing Web Workers can cause code to be loaded from an untrusted URL.
+violation.ts:1:11: error[ban-worker-calls]: Constructing Web Workers can cause code to be loaded from an untrusted URL.
 
   1 | const w = new Worker("worker.js");
-               ^^^^^^^^^^^^^^^^^^^^^^^^
+                ^^^^^^^^^^^^^^^^^^^^^^^

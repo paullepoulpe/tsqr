@@ -9,6 +9,7 @@ replace (
 	github.com/microsoft/typescript-go/shim/compiler => ./shim/compiler
 	github.com/microsoft/typescript-go/shim/core => ./shim/core
 	github.com/microsoft/typescript-go/shim/parser => ./shim/parser
+	github.com/microsoft/typescript-go/shim/scanner => ./shim/scanner
 	github.com/microsoft/typescript-go/shim/tsoptions => ./shim/tsoptions
 	github.com/microsoft/typescript-go/shim/vfs => ./shim/vfs
 	github.com/microsoft/typescript-go/shim/vfs/osvfs => ./shim/vfs/osvfs
@@ -21,6 +22,7 @@ require (
 	github.com/microsoft/typescript-go/shim/compiler v0.0.0-00010101000000-000000000000
 	github.com/microsoft/typescript-go/shim/core v0.0.0-00010101000000-000000000000
 	github.com/microsoft/typescript-go/shim/parser v0.0.0-00010101000000-000000000000
+	github.com/microsoft/typescript-go/shim/scanner v0.0.0-00010101000000-000000000000
 	github.com/microsoft/typescript-go/shim/tsoptions v0.0.0-00010101000000-000000000000
 	github.com/microsoft/typescript-go/shim/vfs v0.0.0-00010101000000-000000000000
 	github.com/microsoft/typescript-go/shim/vfs/osvfs v0.0.0-00010101000000-000000000000

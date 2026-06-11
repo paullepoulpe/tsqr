@@ -3,6 +3,7 @@ package tsqr
 import (
 	"github.com/microsoft/typescript-go/shim/ast"
 	"github.com/microsoft/typescript-go/shim/checker"
+	"github.com/microsoft/typescript-go/shim/scanner"
 	"github.com/paullepoulpe/tsqr/internal"
 )
 
@@ -69,9 +70,12 @@ func (ctx *RuleContext) ReportLowConfidence(node *ast.Node, message string) {
 }
 
 func (ctx *RuleContext) report(node *ast.Node, message string, lowConfidence bool) {
+	// Use the node's first real token position (skipping leading trivia) so
+	// diagnostics point at the code, not the preceding whitespace/comments.
+	pos := scanner.GetTokenPosOfNode(node, ctx.sourceFile, false)
 	ctx.diagnostics = append(ctx.diagnostics, Diagnostic{
 		File:          ctx.sourceFile.FileName(),
-		Pos:           node.Pos(),
+		Pos:           pos,
 		End:           node.End(),
 		Message:       message,
 		Rule:          ctx.ruleName,
