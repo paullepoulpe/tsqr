@@ -1,4 +1,0 @@
-violation.ts:1:11: error[ban-shared-worker-calls]: Constructing shared Web Workers can cause code to be loaded from an untrusted URL.
-
-  1 | const sw = new SharedWorker("shared.js");
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

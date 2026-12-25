@@ -1,0 +1,9 @@
+[
+  {"pattern": "a; b"}, {"pattern": "f($x, $x)"}, {"pattern": "f($$$x, $y)"}, {"pattern": "f<T>($x)"},
+  {"pattern": "f(() => $x)"}, {"pattern": "`${$x}`"}, {"pattern": "f($x"}, {"pattern": "$x"},
+  {"pattern": "f($x)", "rewrite": "g($y)"}, {"pattern": "f($$$x)", "rewrite": "g($x)"}, {"pattern": "f($x)", "rewrite": "{ $x }"},
+  {"pattern": "f($x)", "rewrite": "1, $x"},
+  {"pattern": "f($$$$$x)"}, {"pattern": "f(`${$$x}`)"}, {"pattern": "f($x)", "from": ["lib"]}, {"pattern": "f($x)", "from": ["lib#g"]},
+  {"pattern": "a.f($x)", "from": ["lib#f"]}, {"pattern": "f($x)", "rewrite": "g($x)", "import": ["lib#*"]},
+  {"pattern": "f($x)", "rewrite": "g($x)", "import": ["lib#h"]}, {"pattern": "f($x)", "rewrite": "g($x)", "import": ["lib#default as new"]}
+]

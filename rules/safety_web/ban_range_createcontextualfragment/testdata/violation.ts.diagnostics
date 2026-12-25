@@ -1,4 +1,0 @@
-violation.ts:1:38: error[ban-range-createcontextualfragment]: Do not use Range#createContextualFragment, as this can lead to XSS.
-
-  1 | const range = document.createRange();
-                                           

@@ -1,4 +1,0 @@
-violation.ts:1:1: error[ban-document-write-calls]: Do not use Document#write, as this can lead to XSS.
-
-  1 | document.write("<h1>Hello</h1>");
-      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

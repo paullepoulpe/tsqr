@@ -1,399 +1,545 @@
 package tsqr
 
 import (
+	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 
-	"github.com/microsoft/typescript-go/shim/ast"
-	"github.com/paullepoulpe/tsqr/internal"
+	"github.com/microsoft/TypeScript/tsc/shim/ast"
+	"github.com/microsoft/TypeScript/tsc/shim/ast/host"
 )
 
-// patternMatcher implements TopLevelMatcher using the pattern DSL.
-type patternMatcher struct {
-	pat      *internal.PatternAST
-	matchers []Matcher
+// Expression precedence, low to high. Only the order matters.
+const (
+	precAssign      = 1
+	precConditional = 2
+	precCoalesce    = 3
+	precOr          = 4
+	precBitOr       = 6
+	precRelational  = 10
+	precAdd         = 12
+	precExponent    = 14
+	precUnary       = 15
+	precPostfix     = 16
+	precChain       = 17 // optional chains, numbers and `new X` without arguments
+	precCall        = 18
+	precMember      = 19
+	precPrimary     = 20
+	precAlways      = 21 // a slot that always needs parentheses
+)
+
+var binaryPrec = map[ast.Kind]int{
+	ast.KindCommaToken: 0, ast.KindQuestionQuestionToken: precCoalesce, ast.KindBarBarToken: precOr,
+	ast.KindAmpersandAmpersandToken: 5, ast.KindBarToken: precBitOr, ast.KindCaretToken: 7, ast.KindAmpersandToken: 8,
+	ast.KindEqualsEqualsToken: 9, ast.KindExclamationEqualsToken: 9,
+	ast.KindEqualsEqualsEqualsToken: 9, ast.KindExclamationEqualsEqualsToken: 9,
+	ast.KindLessThanLessThanToken: 11, ast.KindGreaterThanGreaterThanToken: 11, ast.KindGreaterThanGreaterThanGreaterThanToken: 11,
+	ast.KindPlusToken: precAdd, ast.KindMinusToken: precAdd,
+	ast.KindAsteriskToken: 13, ast.KindSlashToken: 13, ast.KindPercentToken: 13,
+	ast.KindAsteriskAsteriskToken: precExponent,
 }
 
-// Pattern parses a TS/JS pattern string with placeholders and returns a TopLevelMatcher.
-// Each %e/%s placeholder must have a corresponding Matcher passed positionally.
-// %_ placeholders are wildcards that match any expression and are skipped in positional assignment.
-func Pattern(pattern string, matchers ...Matcher) TopLevelMatcher {
-	pat, err := internal.ParsePattern(pattern)
-	if err != nil {
-		panic(fmt.Sprintf("tsqr.Pattern: %v", err))
+func operatorPrec(k ast.Kind) int {
+	if host.Assignment(k) {
+		return precAssign
 	}
-
-	// Count non-wildcard placeholders
-	expected := 0
-	for _, p := range pat.Placeholders {
-		if p.Type != internal.PlaceholderWildcard {
-			expected++
-		}
+	if p, ok := binaryPrec[k]; ok {
+		return p
 	}
-	if len(matchers) != expected {
-		panic(fmt.Sprintf("tsqr.Pattern: expected %d matchers, got %d", expected, len(matchers)))
-	}
-
-	return &patternMatcher{
-		pat:      pat,
-		matchers: matchers,
-	}
+	return precRelational // < > <= >= in instanceof
 }
 
-// Match performs structural comparison of the candidate node against the pattern.
-func (p *patternMatcher) Match(ctx *MatchContext, node *ast.Node) bool {
-	return p.matchNode(ctx, p.pat.Root, node)
-}
-
-func (p *patternMatcher) matchNode(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	if patNode == nil && candNode == nil {
-		return true
-	}
-	if patNode == nil || candNode == nil {
-		return false
-	}
-
-	// Check if pattern node is a placeholder
-	if idx, ok := p.pat.IsPlaceholderNode(patNode); ok {
-		ph := p.pat.Placeholders[idx]
-		if ph.Type == internal.PlaceholderWildcard {
-			return true
-		}
-		matcherIdx := p.pat.PlaceholderMatcherIndex(idx)
-		return p.matchers[matcherIdx].Match(ctx, candNode)
-	}
-
-	// Non-placeholder: kinds must match
-	if patNode.Kind != candNode.Kind {
-		return false
-	}
-
-	// Compare based on node kind
-	switch patNode.Kind {
-	case ast.KindIdentifier:
-		return patNode.Text() == candNode.Text()
-
-	case ast.KindStringLiteral:
-		return patNode.Text() == candNode.Text()
-
-	case ast.KindNumericLiteral:
-		return patNode.Text() == candNode.Text()
-
-	case ast.KindCallExpression:
-		return p.matchCallExpression(ctx, patNode, candNode)
-
-	case ast.KindPropertyAccessExpression:
-		return p.matchPropertyAccess(ctx, patNode, candNode)
-
-	case ast.KindBinaryExpression:
-		return p.matchBinaryExpression(ctx, patNode, candNode)
-
-	case ast.KindExpressionStatement:
-		return p.matchNode(ctx,
-			patNode.AsExpressionStatement().Expression,
-			candNode.AsExpressionStatement().Expression)
-
-	case ast.KindVariableStatement:
-		return p.matchVariableStatement(ctx, patNode, candNode)
-
-	case ast.KindBlock:
-		return p.matchBlock(ctx, patNode, candNode)
-
-	case ast.KindIfStatement:
-		return p.matchIfStatement(ctx, patNode, candNode)
-
-	case ast.KindReturnStatement:
-		return p.matchReturnStatement(ctx, patNode, candNode)
-
-	case ast.KindArrowFunction:
-		return p.matchArrowFunction(ctx, patNode, candNode)
-
-	case ast.KindParenthesizedExpression:
-		return p.matchNode(ctx,
-			patNode.AsParenthesizedExpression().Expression,
-			candNode.AsParenthesizedExpression().Expression)
-
-	case ast.KindPrefixUnaryExpression:
-		patPre := patNode.AsPrefixUnaryExpression()
-		candPre := candNode.AsPrefixUnaryExpression()
-		return patPre.Operator == candPre.Operator &&
-			p.matchNode(ctx, patPre.Operand, candPre.Operand)
-
-	case ast.KindAwaitExpression:
-		return p.matchNode(ctx,
-			patNode.AsAwaitExpression().Expression,
-			candNode.AsAwaitExpression().Expression)
-
-	case ast.KindNewExpression:
-		return p.matchNewExpression(ctx, patNode, candNode)
-
-	case ast.KindArrayLiteralExpression:
-		return p.matchNodeList(ctx,
-			patNode.AsArrayLiteralExpression().Elements,
-			candNode.AsArrayLiteralExpression().Elements)
-
+// precedence is how tightly n binds, so a slot can decide on parentheses.
+func precedence(n *ast.Node) int {
+	switch n.Kind {
 	case ast.KindSpreadElement:
-		return p.matchNode(ctx,
-			patNode.AsSpreadElement().Expression,
-			candNode.AsSpreadElement().Expression)
-
-	case ast.KindTemplateExpression:
-		return p.matchTemplateExpression(ctx, patNode, candNode)
-
-	case ast.KindElementAccessExpression:
-		patElem := patNode.AsElementAccessExpression()
-		candElem := candNode.AsElementAccessExpression()
-		return p.matchNode(ctx, patElem.Expression, candElem.Expression) &&
-			p.matchNode(ctx, patElem.ArgumentExpression, candElem.ArgumentExpression)
-
+		return 0
+	case ast.KindArrowFunction, ast.KindYieldExpression:
+		return precAssign
 	case ast.KindConditionalExpression:
-		patCond := patNode.AsConditionalExpression()
-		candCond := candNode.AsConditionalExpression()
-		return p.matchNode(ctx, patCond.Condition, candCond.Condition) &&
-			p.matchNode(ctx, patCond.WhenTrue, candCond.WhenTrue) &&
-			p.matchNode(ctx, patCond.WhenFalse, candCond.WhenFalse)
-
-	case ast.KindAsExpression:
-		patAs := patNode.AsAsExpression()
-		candAs := candNode.AsAsExpression()
-		return p.matchNode(ctx, patAs.Expression, candAs.Expression)
-
-	// Tokens and keywords match by kind alone
-	case ast.KindTrueKeyword, ast.KindFalseKeyword,
-		ast.KindNullKeyword, ast.KindThisKeyword,
-		ast.KindSuperKeyword, ast.KindVoidKeyword:
-		return true
-
-	default:
-		// For unhandled kinds, try generic child matching
-		return p.matchChildrenGeneric(ctx, patNode, candNode)
+		return precConditional
+	case ast.KindBinaryExpression:
+		return operatorPrec(n.AsBinaryExpression().OperatorToken.Kind)
+	case ast.KindAsExpression, ast.KindSatisfiesExpression:
+		return precRelational
+	case ast.KindPrefixUnaryExpression, ast.KindTypeOfExpression, ast.KindVoidExpression,
+		ast.KindDeleteExpression, ast.KindAwaitExpression, ast.KindTypeAssertionExpression:
+		return precUnary
+	case ast.KindPostfixUnaryExpression:
+		return precPostfix
+	case ast.KindNumericLiteral:
+		return precChain
+	case ast.KindNewExpression:
+		if n.AsNewExpression().Arguments == nil {
+			return precChain
+		}
+		return precCall
 	}
-}
-
-func (p *patternMatcher) matchCallExpression(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patCall := patNode.AsCallExpression()
-	candCall := candNode.AsCallExpression()
-
-	if !p.matchNode(ctx, patCall.Expression, candCall.Expression) {
-		return false
+	if inChain(n) {
+		return precChain
 	}
-
-	return p.matchNodeList(ctx, patCall.Arguments, candCall.Arguments)
-}
-
-func (p *patternMatcher) matchNewExpression(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patNew := patNode.AsNewExpression()
-	candNew := candNode.AsNewExpression()
-
-	if !p.matchNode(ctx, patNew.Expression, candNew.Expression) {
-		return false
+	switch n.Kind {
+	case ast.KindCallExpression, ast.KindTaggedTemplateExpression:
+		return precCall
+	case ast.KindPropertyAccessExpression, ast.KindElementAccessExpression, ast.KindNonNullExpression:
+		return precMember
 	}
-
-	return p.matchNodeList(ctx, patNew.Arguments, candNew.Arguments)
+	return precPrimary
 }
 
-func (p *patternMatcher) matchPropertyAccess(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patProp := patNode.AsPropertyAccessExpression()
-	candProp := candNode.AsPropertyAccessExpression()
-
-	return p.matchNode(ctx, patProp.Expression, candProp.Expression) &&
-		p.matchNode(ctx, patProp.Name(), candProp.Name())
-}
-
-func (p *patternMatcher) matchBinaryExpression(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patBin := patNode.AsBinaryExpression()
-	candBin := candNode.AsBinaryExpression()
-
-	return patBin.OperatorToken.Kind == candBin.OperatorToken.Kind &&
-		p.matchNode(ctx, patBin.Left, candBin.Left) &&
-		p.matchNode(ctx, patBin.Right, candBin.Right)
-}
-
-func (p *patternMatcher) matchVariableStatement(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patVS := patNode.AsVariableStatement()
-	candVS := candNode.AsVariableStatement()
-	patDeclList := patVS.DeclarationList.AsVariableDeclarationList()
-	candDeclList := candVS.DeclarationList.AsVariableDeclarationList()
-
-	if len(patDeclList.Declarations.Nodes) != len(candDeclList.Declarations.Nodes) {
-		return false
-	}
-	for i, patDecl := range patDeclList.Declarations.Nodes {
-		candDecl := candDeclList.Declarations.Nodes[i]
-		if !p.matchNode(ctx, patDecl, candDecl) {
+// inChain reports whether evaluating n can short-circuit an optional chain.
+func inChain(n *ast.Node) bool {
+	for {
+		switch n.Kind {
+		case ast.KindCallExpression:
+			v := n.AsCallExpression()
+			if v.QuestionDotToken != nil {
+				return true
+			}
+			n = v.Expression
+		case ast.KindPropertyAccessExpression:
+			v := n.AsPropertyAccessExpression()
+			if v.QuestionDotToken != nil {
+				return true
+			}
+			n = v.Expression
+		case ast.KindElementAccessExpression:
+			v := n.AsElementAccessExpression()
+			if v.QuestionDotToken != nil {
+				return true
+			}
+			n = v.Expression
+		case ast.KindNonNullExpression:
+			n = n.AsNonNullExpression().Expression
+		default:
 			return false
 		}
 	}
+}
+
+// A hole is one capture occurrence in pattern or template text.
+type hole struct {
+	Span
+	name string
+	rest bool // $$$name
+	id   bool // property name position: only an identifier fits
+	min  int  // lowest precedence that fits without parentheses
+}
+
+// A word is an identifier the text means literally: a reference that an import
+// can bind, or a name written with doubled dollars.
+type word struct {
+	Span
+	name    string
+	ref     bool
+	escaped bool
+}
+
+// A shape is parsed pattern or template text and its holes in source order.
+type shape struct {
+	text  string
+	root  *ast.Node
+	holes []hole
+	words []word
+	prec  int
+}
+
+var dollarName = regexp.MustCompile(`^(\$+)([A-Za-z_]\w*)$`)
+var interpolated = regexp.MustCompile("`[^`]*\\$\\{[^}]*\\$[A-Za-z_]")
+
+// holeName splits $name and $$$name.
+func holeName(text string) (name string, rest, ok bool) {
+	if v := dollarName.FindStringSubmatch(text); v != nil && (len(v[1]) == 1 || len(v[1]) == 3) {
+		return v[2], len(v[1]) == 3, true
+	}
+	return "", false, false
+}
+
+// unescape reads $$name as the identifier $name, and $$$$name as $$name.
+func unescape(text string) string {
+	if v := dollarName.FindStringSubmatch(text); v != nil && len(v[1])%2 == 0 {
+		return text[len(v[1])/2:]
+	}
+	return text
+}
+
+func holeOf(n *ast.Node) (name string, rest, ok bool) {
+	if n.Kind == ast.KindIdentifier {
+		return holeName(n.Text())
+	}
+	return "", false, false
+}
+
+func compile(text string) (*shape, error) {
+	// Parenthesized so that an object literal parses as an expression.
+	f := Parse("/pattern.ts", "("+text+"\n)")
+	statements := f.Statements.Nodes
+	if len(f.Diagnostics()) > 0 || len(statements) != 1 || statements[0].Kind != ast.KindExpressionStatement {
+		return nil, fmt.Errorf("%q is not a single expression", text)
+	}
+	outer := statements[0].AsExpressionStatement().Expression
+	if outer.Kind != ast.KindParenthesizedExpression {
+		return nil, fmt.Errorf("%q is not a single expression", text)
+	}
+	s := &shape{text: text, root: outer.AsParenthesizedExpression().Expression}
+	s.prec = precedence(s.root)
+	s.visit(s.root, 0)
+	declared := 0
+	host.References(outer, func(n *ast.Node, ref bool) {
+		if v := dollarName.FindStringSubmatch(n.Text()); v != nil && len(v[1])%2 != 0 {
+			declared++
+			return
+		}
+		at, name := Span{n.End() - 1 - len(n.Text()), n.End() - 1}, unescape(n.Text())
+		if escaped := name != n.Text(); escaped || ref {
+			s.words = append(s.words, word{at, name, ref, escaped})
+		}
+	})
+	if declared != len(s.holes) || interpolated.MatchString(text) {
+		return nil, fmt.Errorf("%q has a capture in an unsupported position", text)
+	}
+	return s, nil
+}
+
+func (s *shape) hole(n *ast.Node, min int, list, id bool) bool {
+	name, rest, ok := holeOf(n)
+	if !ok || rest && !list {
+		return false // an unsupported list capture is caught by the count in compile
+	}
+	s.holes = append(s.holes, hole{Span{n.End() - 1 - len(n.Text()), n.End() - 1}, name, rest, id, min})
 	return true
 }
 
-func (p *patternMatcher) matchBlock(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patBlock := patNode.AsBlock()
-	candBlock := candNode.AsBlock()
-
-	if patBlock.Statements == nil && candBlock.Statements == nil {
-		return true
-	}
-	if patBlock.Statements == nil || candBlock.Statements == nil {
-		return false
-	}
-
-	return p.matchStatementList(ctx, patBlock.Statements.Nodes, candBlock.Statements.Nodes)
-}
-
-func (p *patternMatcher) matchIfStatement(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patIf := patNode.AsIfStatement()
-	candIf := candNode.AsIfStatement()
-
-	if !p.matchNode(ctx, patIf.Expression, candIf.Expression) {
-		return false
-	}
-	if !p.matchNode(ctx, patIf.ThenStatement, candIf.ThenStatement) {
-		return false
-	}
-	return p.matchNode(ctx, patIf.ElseStatement, candIf.ElseStatement)
-}
-
-func (p *patternMatcher) matchReturnStatement(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patRet := patNode.AsReturnStatement()
-	candRet := candNode.AsReturnStatement()
-	return p.matchNode(ctx, patRet.Expression, candRet.Expression)
-}
-
-func (p *patternMatcher) matchArrowFunction(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patArrow := patNode.AsArrowFunction()
-	candArrow := candNode.AsArrowFunction()
-
-	// Match parameters
-	if patArrow.Parameters != nil && candArrow.Parameters != nil {
-		if !p.matchNodeList(ctx, patArrow.Parameters, candArrow.Parameters) {
-			return false
+func (s *shape) list(nodes []*ast.Node) {
+	for _, n := range nodes {
+		if !s.hole(n, precAssign, true, false) {
+			s.visit(n, precAssign)
 		}
 	}
-	// Match body
-	return p.matchNode(ctx, patArrow.Body, candArrow.Body)
 }
 
-func (p *patternMatcher) matchTemplateExpression(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	patTmpl := patNode.AsTemplateExpression()
-	candTmpl := candNode.AsTemplateExpression()
-
-	if !p.matchNode(ctx, patTmpl.Head, candTmpl.Head) {
-		return false
+// visit records holes along with the precedence each surrounding slot needs.
+func (s *shape) visit(n *ast.Node, min int) {
+	if s.hole(n, min, false, false) {
+		return
 	}
-
-	if patTmpl.TemplateSpans == nil && candTmpl.TemplateSpans == nil {
-		return true
-	}
-	if patTmpl.TemplateSpans == nil || candTmpl.TemplateSpans == nil {
-		return false
-	}
-
-	return p.matchNodeList(ctx, patTmpl.TemplateSpans, candTmpl.TemplateSpans)
-}
-
-func (p *patternMatcher) matchNodeList(ctx *MatchContext, patList, candList *ast.NodeList) bool {
-	if patList == nil && candList == nil {
-		return true
-	}
-	if patList == nil || candList == nil {
-		return false
-	}
-
-	patNodes := patList.Nodes
-	candNodes := candList.Nodes
-
-	// Check for variadic last matcher
-	if len(patNodes) > 0 {
-		lastPatIdx, isPlaceholder := p.pat.IsPlaceholderNode(patNodes[len(patNodes)-1])
-		if isPlaceholder && p.pat.Placeholders[lastPatIdx].Type != internal.PlaceholderWildcard {
-			matcherIdx := p.pat.PlaceholderMatcherIndex(lastPatIdx)
-			if matcherIdx < len(p.matchers) {
-				if vm, ok := p.matchers[matcherIdx].(VariadicMatcher); ok {
-					// Match all non-variadic elements first
-					if len(candNodes) < len(patNodes)-1 {
-						return false
-					}
-					for i := 0; i < len(patNodes)-1; i++ {
-						if !p.matchNode(ctx, patNodes[i], candNodes[i]) {
-							return false
-						}
-					}
-					// Pass remaining candidates to variadic matcher
-					return vm.MatchVariadic(ctx, candNodes[len(patNodes)-1:])
-				}
+	switch n.Kind {
+	case ast.KindParenthesizedExpression:
+		s.visit(n.AsParenthesizedExpression().Expression, 0)
+	case ast.KindPropertyAccessExpression:
+		v := n.AsPropertyAccessExpression()
+		s.visit(v.Expression, precCall)
+		s.hole(v.Name(), 0, false, true)
+	case ast.KindElementAccessExpression:
+		v := n.AsElementAccessExpression()
+		s.visit(v.Expression, precCall)
+		s.visit(v.ArgumentExpression, 0)
+	case ast.KindCallExpression:
+		v := n.AsCallExpression()
+		s.visit(v.Expression, precCall)
+		s.list(v.Arguments.Nodes)
+	case ast.KindNewExpression:
+		v := n.AsNewExpression()
+		s.visit(v.Expression, precPrimary)
+		if v.Arguments != nil {
+			s.list(v.Arguments.Nodes)
+		}
+	case ast.KindSpreadElement:
+		s.visit(n.AsSpreadElement().Expression, precAssign)
+	case ast.KindBinaryExpression:
+		v := n.AsBinaryExpression()
+		op := v.OperatorToken.Kind
+		left, right := operatorPrec(op), operatorPrec(op)+1
+		switch {
+		case host.Assignment(op):
+			left, right = precPostfix, precAssign
+		case op == ast.KindAsteriskAsteriskToken:
+			left, right = precPostfix, precExponent
+		case op == ast.KindQuestionQuestionToken: // cannot mix with || or &&
+			left, right = precBitOr, precBitOr
+		}
+		s.visit(v.Left, left)
+		s.visit(v.Right, right)
+	case ast.KindPrefixUnaryExpression:
+		s.visit(n.AsPrefixUnaryExpression().Operand, precUnary)
+	case ast.KindTypeOfExpression, ast.KindVoidExpression, ast.KindDeleteExpression, ast.KindAwaitExpression:
+		s.visit(n.Expression(), precUnary)
+	case ast.KindNonNullExpression:
+		s.visit(n.Expression(), precCall)
+	case ast.KindConditionalExpression:
+		v := n.AsConditionalExpression()
+		s.visit(v.Condition, precCoalesce)
+		s.visit(v.WhenTrue, precAssign)
+		s.visit(v.WhenFalse, precAssign)
+	case ast.KindArrayLiteralExpression:
+		s.list(n.AsArrayLiteralExpression().Elements.Nodes)
+	case ast.KindObjectLiteralExpression:
+		for _, p := range n.AsObjectLiteralExpression().Properties.Nodes {
+			switch p.Kind {
+			case ast.KindPropertyAssignment:
+				s.hole(p.Name(), 0, false, true)
+				s.visit(p.AsPropertyAssignment().Initializer, precAssign)
+			case ast.KindSpreadAssignment:
+				s.visit(p.Expression(), precAssign)
 			}
 		}
+	case ast.KindArrowFunction:
+		s.visit(n.AsArrowFunction().Body, precAlways)
 	}
-
-	// Non-variadic: exact length match
-	if len(patNodes) != len(candNodes) {
-		return false
-	}
-
-	for i := range patNodes {
-		if !p.matchNode(ctx, patNodes[i], candNodes[i]) {
-			return false
-		}
-	}
-	return true
 }
 
-func (p *patternMatcher) matchStatementList(ctx *MatchContext, patStmts, candStmts []*ast.Node) bool {
-	if len(patStmts) != len(candStmts) {
-		return false
-	}
-	for i := range patStmts {
-		if !p.matchNode(ctx, patStmts[i], candStmts[i]) {
-			return false
-		}
-	}
-	return true
+var everyOp = [opCount]bool{true, true, true, true, true}
+
+// CompiledPattern is an immutable structural matcher.
+type CompiledPattern struct {
+	shape *shape
+	op    Op
+	name  string
+	where []func(*Match) bool
+	// imports are the names that stand for exports instead of globals.
+	imports map[string]Export
 }
 
-func (p *patternMatcher) matchChildrenGeneric(ctx *MatchContext, patNode, candNode *ast.Node) bool {
-	var patChildren []*ast.Node
-	var candChildren []*ast.Node
+// compilePattern parses an expression with $name captures. $_ matches without
+// capturing. $$$name captures the remaining arguments of a call.
+func compilePattern(text string) (CompiledPattern, error) {
+	s, err := compile(text)
+	if err != nil {
+		return CompiledPattern{}, err
+	}
+	site, ok := describe(s.root, everyOp)
+	if !ok {
+		return CompiledPattern{}, fmt.Errorf("%q must be a call, new, assignment, binary or member expression", text)
+	}
+	if err := supported(s.root); err != nil {
+		return CompiledPattern{}, fmt.Errorf("%q: %w", text, err)
+	}
+	seen := map[string]bool{"_": false}
+	for _, h := range s.holes {
+		if seen[h.name] {
+			return CompiledPattern{}, fmt.Errorf("%q captures $%s twice", text, h.name)
+		}
+		seen[h.name] = h.name != "_"
+	}
+	p := CompiledPattern{shape: s, op: site.Op, name: site.Name}
+	if site.Key != nil && !site.Computed {
+		if _, _, hole := holeOf(site.Key); hole {
+			p.name = ""
+		} else {
+			p.name = unescape(site.Name)
+		}
+	} else if site.Computed {
+		p.name = ""
+	}
+	return p, nil
+}
 
-	patNode.ForEachChild(func(child *ast.Node) bool {
-		patChildren = append(patChildren, child)
-		return false
+// Import matches references to the specified exports under any local alias.
+func (p CompiledPattern) Import(refs ...Export) CompiledPattern {
+	p.imports = p.shape.bind(p.imports, refs)
+	if site, _ := describe(p.shape.root, everyOp); site.Receiver == nil && site.Key != nil {
+		if _, ok := p.imports[unescape(site.Name)]; ok {
+			p.name = "" // the source may use another local name
+		}
+	}
+	return p
+}
+
+func (s *shape) bind(old map[string]Export, refs []Export) map[string]Export {
+	out := maps.Clone(old)
+	if out == nil {
+		out = map[string]Export{}
+	}
+	for _, x := range refs {
+		x.validate()
+		if !slices.ContainsFunc(s.words, func(w word) bool { return w.ref && w.name == x.local }) {
+			panic(fmt.Sprintf("tsqr: %q does not use the imported name %s", s.text, x.local))
+		}
+		out[x.local] = x
+	}
+	return out
+}
+
+// Pattern parses a structural matcher. Invalid patterns panic at registration.
+func Pattern(text string) CompiledPattern {
+	p, err := compilePattern(text)
+	if err != nil {
+		panic("tsqr: " + err.Error())
+	}
+	return p
+}
+
+// Where adds a condition on a capture. It panics on an undeclared name, so a
+// typo surfaces when the rule is registered.
+func (p CompiledPattern) Where(name string, pred Matcher) CompiledPattern {
+	declared := false
+	for _, h := range p.shape.holes {
+		declared = declared || h.name == name && name != "_"
+	}
+	if !declared {
+		panic("tsqr: no capture named " + name)
+	}
+	p.where = append(p.where[:len(p.where):len(p.where)], func(m *Match) bool {
+		for _, n := range m.Nodes(name) {
+			if !pred.Test(m, n) {
+				return false
+			}
+		}
+		return true
 	})
-	candNode.ForEachChild(func(child *ast.Node) bool {
-		candChildren = append(candChildren, child)
-		return false
-	})
+	return p
+}
 
-	if len(patChildren) != len(candChildren) {
-		return false
+// AssignableTo accepts a union of globals and module exports.
+func AssignableTo(types ...Export) Predicate {
+	names := make([]host.TypeRef, len(types))
+	for i, x := range types {
+		names[i] = host.TypeRef{Module: x.module, Name: x.name}
 	}
-
-	for i := range patChildren {
-		if !p.matchNode(ctx, patChildren[i], candChildren[i]) {
-			return false
+	return func(m *Match, n *ast.Node) bool {
+		evidence := host.RelationTo(m.Checker, n, names...)
+		if evidence == host.Unknown {
+			m.Skip()
 		}
+		return evidence == host.Typed
+	}
+}
+
+// supported mirrors match, so an unsupported construct fails registration
+// instead of silently never matching.
+func supported(p *ast.Node) error {
+	each := func(nodes ...*ast.Node) error {
+		for _, n := range nodes {
+			if err := supported(n); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	arguments := func(callee *ast.Node, types *ast.NodeList, list []*ast.Node) error {
+		if types != nil {
+			return errors.New("type arguments are not supported in patterns")
+		}
+		for i, a := range list {
+			if _, rest, _ := holeOf(a); rest && i != len(list)-1 {
+				return errors.New("a list capture must be the last argument")
+			}
+		}
+		return errors.Join(supported(callee), each(list...))
+	}
+	switch p = strip(p); p.Kind {
+	case ast.KindIdentifier, ast.KindStringLiteral, ast.KindNoSubstitutionTemplateLiteral, ast.KindNumericLiteral,
+		ast.KindBigIntLiteral, ast.KindRegularExpressionLiteral, ast.KindTrueKeyword, ast.KindFalseKeyword,
+		ast.KindNullKeyword, ast.KindThisKeyword, ast.KindSuperKeyword:
+		return nil
+	case ast.KindPropertyAccessExpression:
+		return supported(p.AsPropertyAccessExpression().Expression)
+	case ast.KindElementAccessExpression:
+		v := p.AsElementAccessExpression()
+		return each(v.Expression, v.ArgumentExpression)
+	case ast.KindCallExpression:
+		v := p.AsCallExpression()
+		return arguments(v.Expression, v.TypeArguments, v.Arguments.Nodes)
+	case ast.KindNewExpression:
+		v := p.AsNewExpression()
+		if v.Arguments == nil {
+			return arguments(v.Expression, v.TypeArguments, nil)
+		}
+		return arguments(v.Expression, v.TypeArguments, v.Arguments.Nodes)
+	case ast.KindBinaryExpression:
+		v := p.AsBinaryExpression()
+		if v.OperatorToken.Kind != ast.KindCommaToken {
+			return each(v.Left, v.Right)
+		}
+	case ast.KindPrefixUnaryExpression:
+		return supported(p.AsPrefixUnaryExpression().Operand)
+	case ast.KindTypeOfExpression, ast.KindVoidExpression, ast.KindDeleteExpression, ast.KindAwaitExpression:
+		return supported(p.Expression())
+	}
+	return errors.New("unsupported syntax in a pattern")
+}
+
+func (m *Match) bind(name string, nodes []*ast.Node, rest bool) bool {
+	if name != "_" {
+		m.captures = append(m.captures, binding{name, nodes, rest})
 	}
 	return true
 }
 
-// Kinds returns the root node kind of the parsed pattern.
-func (p *patternMatcher) Kinds(ctx *MatchContext) []ast.Kind {
-	return []ast.Kind{p.pat.RootKind}
-}
-
-// PendingQuery delegates to child matchers that implement Searchable.
-func (p *patternMatcher) PendingQuery() PendingQuery {
-	for _, m := range p.matchers {
-		if s, ok := m.(Searchable); ok {
-			return s.PendingQuery()
+// match compares pattern p against source node n. Parentheses in the source
+// are transparent except where a capture takes them. Optional and generic
+// calls only match when the pattern spells them out.
+func (m *Match) match(p, n *ast.Node) bool {
+	if name, _, ok := holeOf(p); ok {
+		return n.Kind != ast.KindSpreadElement && m.bind(name, []*ast.Node{n}, false)
+	}
+	p, n = strip(p), strip(n)
+	if p.Kind == ast.KindIdentifier {
+		if x, ok := m.pattern.imports[unescape(p.Text())]; ok {
+			return m.refers(n, x)
 		}
 	}
-	return &noopQuery{}
+	if Literal(p) {
+		return Literal(n) && p.Text() == n.Text()
+	}
+	if p.Kind != n.Kind {
+		return false
+	}
+	switch p.Kind {
+	case ast.KindIdentifier:
+		return unescape(p.Text()) == n.Text()
+	case ast.KindNumericLiteral, ast.KindBigIntLiteral, ast.KindRegularExpressionLiteral:
+		source := "(" + m.pattern.shape.text
+		return source[host.Start(source, p.Pos()):p.End()] == m.Text(n)
+	case ast.KindPropertyAccessExpression:
+		a, b := p.AsPropertyAccessExpression(), n.AsPropertyAccessExpression()
+		if (a.QuestionDotToken == nil) != (b.QuestionDotToken == nil) || a.Name().Kind != b.Name().Kind {
+			return false
+		}
+		if name, _, ok := holeOf(a.Name()); ok {
+			return m.match(a.Expression, b.Expression) && m.bind(name, []*ast.Node{b.Name()}, false)
+		}
+		return unescape(a.Name().Text()) == b.Name().Text() && m.match(a.Expression, b.Expression)
+	case ast.KindElementAccessExpression:
+		a, b := p.AsElementAccessExpression(), n.AsElementAccessExpression()
+		return (a.QuestionDotToken == nil) == (b.QuestionDotToken == nil) &&
+			m.match(a.Expression, b.Expression) && m.match(a.ArgumentExpression, b.ArgumentExpression)
+	case ast.KindCallExpression:
+		a, b := p.AsCallExpression(), n.AsCallExpression()
+		return (a.QuestionDotToken == nil) == (b.QuestionDotToken == nil) && b.TypeArguments == nil &&
+			m.match(a.Expression, b.Expression) && m.matchArguments(a.Arguments, b.Arguments)
+	case ast.KindNewExpression:
+		a, b := p.AsNewExpression(), n.AsNewExpression()
+		return b.TypeArguments == nil && m.match(a.Expression, b.Expression) && m.matchArguments(a.Arguments, b.Arguments)
+	case ast.KindBinaryExpression:
+		a, b := p.AsBinaryExpression(), n.AsBinaryExpression()
+		return a.OperatorToken.Kind == b.OperatorToken.Kind && m.match(a.Left, b.Left) && m.match(a.Right, b.Right)
+	case ast.KindPrefixUnaryExpression:
+		a, b := p.AsPrefixUnaryExpression(), n.AsPrefixUnaryExpression()
+		return a.Operator == b.Operator && m.match(a.Operand, b.Operand)
+	case ast.KindTypeOfExpression, ast.KindVoidExpression, ast.KindDeleteExpression, ast.KindAwaitExpression:
+		return m.match(p.Expression(), n.Expression())
+	}
+	return true // keywords: equal kinds are equal
 }
 
-// noopQuery is a placeholder query that matches all files.
-type noopQuery struct{}
-
-func (q *noopQuery) Merge(other PendingQuery) {}
-func (q *noopQuery) Execute() ([]string, error) {
-	return nil, nil
+func (m *Match) matchArguments(p, n *ast.NodeList) bool {
+	var want, got []*ast.Node
+	if p != nil {
+		want = p.Nodes
+	}
+	if n != nil {
+		got = n.Nodes
+	}
+	for i, w := range want {
+		if name, rest, _ := holeOf(w); rest {
+			return m.bind(name, got[i:], true)
+		}
+		if i >= len(got) || !m.match(w, got[i]) {
+			return false
+		}
+	}
+	return len(want) == len(got)
 }

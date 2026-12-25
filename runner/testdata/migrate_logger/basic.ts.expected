@@ -1,2 +1,0 @@
-import { log } from "old-logger";import { info } from "new-logger";
-info("hello world");

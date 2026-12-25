@@ -1,14 +1,15 @@
-module github.com/microsoft/typescript-go/shim/ast
+module github.com/microsoft/TypeScript/tsc/shim/ast
 
-go 1.26
+go 1.27
 
-require github.com/microsoft/typescript-go v0.0.0-20260309214900-4a59cd78390d
+require github.com/microsoft/TypeScript/tsc v0.0.0-20261217180605-715a8bf8d11b
 
 require (
-	github.com/go-json-experiment/json v0.0.0-20260214004413-d219187c3433 // indirect
+	github.com/Microsoft/go-winio v0.6.4 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
-	golang.org/x/sync v0.19.0 // indirect
-	golang.org/x/sys v0.41.0 // indirect
-	golang.org/x/text v0.34.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )

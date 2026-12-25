@@ -1,0 +1,16 @@
+import Other, { Client, SubClient, Box, NumberBox } from "client-lib";
+import { Ambient } from "ambient-lib";
+import * as lib from "./lib";
+declare const any: any, either: Client | Other, maybe: Client | undefined;
+new Client().send(1);
+new SubClient().send(1);
+new lib.Client().send(1);
+new Box("a").send(1);
+new NumberBox(1).send(1);
+new Other().send(1);
+new Ambient().send(1);
+({ send(x: number) {} }).send(1);
+any.send(1);
+either.send(1);
+maybe!.send(1);
+Promise.resolve(1).then(String);

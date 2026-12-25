@@ -1,27 +1,9 @@
-# Binaries
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-
-# Test binary
+/bin/
 *.test
-
-# Output
 *.out
-
-# Go workspace
 go.work
 go.work.sum
-
-# IDE
+.DS_Store
 .idea/
 .vscode/
-*.swp
-*.swo
-*~
-
-# OS
-.DS_Store
-Thumbs.db
+.claude/

@@ -1,0 +1,25 @@
+[package]
+name = "tsqr"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+
+[dependencies]
+oxc = { version = "=0.164.0", features = ["ast_visit", "semantic"] }
+rayon = "1"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tsrs_ast = "=7.1.0"
+tsrs_checker = "=7.1.0"
+tsrs_compiler = "=7.1.0"
+tsrs_core = "=7.1.0"
+tsrs_scanner = "=7.1.0"
+tsrs_tsoptions = "=7.1.0"
+tsrs_vfs = "=7.1.0"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+panic = "abort"

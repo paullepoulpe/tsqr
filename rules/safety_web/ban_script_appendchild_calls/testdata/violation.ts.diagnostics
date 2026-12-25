@@ -1,4 +1,0 @@
-violation.ts:1:49: error[ban-script-appendchild-calls]: Do not use HTMLScriptElement#appendChild because it is similar to eval and can cause code-injection security vulnerabilities.
-
-  1 | const script = document.createElement("script");
-                                                      
