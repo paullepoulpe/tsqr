@@ -63,3 +63,30 @@ fn matcher_order() {
         assert_eq!((out.findings.len(), out.skipped), (hits, skipped));
     }
 }
+
+#[test]
+fn including_type_arguments() {
+    let src = r#"read(x); read<T>(x); new Box<T>(x); read?.<T>(x); outer<T>(read<T>(x)); obj[("read")]<T>(x);"#;
+    for (pattern, counts) in [
+        ("read($x)", [1, 3]),
+        ("new Box($x)", [0, 1]),
+        ("read?.($x)", [0, 1]),
+        ("outer(read($x))", [0, 0]),
+        (r#"$o["read"]($x)"#, [0, 1]),
+    ] {
+        for (include, want) in [false, true].into_iter().zip(counts) {
+            let mut e = Engine::default();
+            let p = Pattern::new(pattern).unwrap();
+            let p = if include {
+                p.including_type_arguments()
+            } else {
+                p
+            };
+            e.rule("calls").on(p, |m| {
+                m.report("");
+            });
+            let out = oxc_host::scan(&e, "/input.ts", src).unwrap();
+            assert_eq!(out.findings.len(), want, "{pattern}, include={include}");
+        }
+    }
+}

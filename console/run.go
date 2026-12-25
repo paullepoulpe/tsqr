@@ -171,10 +171,14 @@ func print(out *bufio.Writer, r *result) {
 			fmt.Fprintln(out, "  automatic fix")
 		}
 		for _, s := range f.Suggestions {
-			fmt.Fprintf(out, "  suggestion: %s\n", s.Title)
+			label := "suggestion"
+			if s.Preferred {
+				label = "preferred suggestion"
+			}
+			fmt.Fprintf(out, "  %s: %s\n", label, s.Title)
 		}
 		if f.Withheld != "" {
-			fmt.Fprintf(out, "  no fix: %s\n", f.Withheld)
+			fmt.Fprintf(out, "  rewrite withheld: %s\n", f.Withheld)
 		}
 	}
 }

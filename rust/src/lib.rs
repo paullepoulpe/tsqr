@@ -411,31 +411,25 @@ pub struct Rule<'e, H: Host> {
 }
 
 impl<H: Host> Rule<'_, H> {
-    /// Visits every `op` on `name`. An empty name visits all of them.
-    pub fn at(
-        &mut self,
-        op: Op,
-        name: &str,
-        handler: impl for<'m, 'a> Fn(&mut Match<'m, 'a, H>) + Send + Sync + 'static,
-    ) {
-        self.engine.rules[op as usize]
-            .entry(name.into())
-            .or_default()
-            .push((self.name.clone(), self.engine.next, Box::new(handler)));
-        self.engine.next += 1;
-    }
-
+    /// Runs the handler for each expression matching the pattern.
     pub fn on(
         &mut self,
         pattern: Pattern<H>,
         handler: impl for<'m, 'a> Fn(&mut Match<'m, 'a, H>) + Send + Sync + 'static,
     ) {
-        let (op, name) = (pattern.op, pattern.name.clone());
-        self.at(op, &name, move |m| {
-            if pattern.matches(m) {
-                handler(m);
-            }
-        });
+        let handlers = self.engine.rules[pattern.op as usize]
+            .entry(pattern.name.clone())
+            .or_default();
+        handlers.push((
+            self.name.clone(),
+            self.engine.next,
+            Box::new(move |m| {
+                if pattern.matches(m) {
+                    handler(m);
+                }
+            }),
+        ));
+        self.engine.next += 1;
     }
 
     /// Replaces every match with the template.
@@ -538,7 +532,7 @@ fn name_of<'a, H: Host>(target: Option<H::Node<'a>>) -> Name<'a, H::Node<'a>> {
             false,
         ),
         View::Index { object, index, .. } => (
-            literal::<H>(index).unwrap_or(""),
+            literal::<H>(strip::<H>(index)).unwrap_or(""),
             Some(object),
             Some(index),
             true,

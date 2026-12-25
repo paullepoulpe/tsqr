@@ -1,8 +1,7 @@
 // Package tsqr finds and rewrites JavaScript and TypeScript expressions using the TypeScript compiler.
 //
-// Handlers receive real tsgo nodes. A rule is registered either with a
-// structural Pattern (On, Rewrite) or with At, which visits every call,
-// construction or write of one name whatever its exact syntax.
+// Register a pattern with On to inspect compiler nodes, or use Rewrite
+// to attach a template to each match.
 package tsqr
 
 import (
@@ -217,28 +216,24 @@ func (e *Engine) Rule(name string) Rule {
 	return Rule{e, name}
 }
 
-// At visits every op on name. An empty name visits all of them.
-func (r Rule) At(op Op, name string, h Handler) {
+// On runs h for each expression matching p.
+func (r Rule) On(p CompiledPattern, h Handler) {
 	e := r.engine
 	if e.rules == nil {
 		e.rules = make(map[indexKey][]registration)
 	}
-	k := indexKey{op, name}
-	e.rules[k] = append(e.rules[k], registration{r.name, e.next, h})
-	e.next++
-	e.ops[op] = true
-}
-
-func (r Rule) On(p CompiledPattern, h Handler) {
-	r.At(p.op, p.name, func(m *Match) {
+	k := indexKey{p.op, p.name}
+	e.rules[k] = append(e.rules[k], registration{r.name, e.next, func(m *Match) {
 		if p.Match(m) {
 			h(m)
 		}
-	})
+	}})
+	e.next++
+	e.ops[p.op] = true
 }
 
 // Match compares the pattern with the root of m and, on success, replaces the
-// captures of m. A handler registered with At can use it to pick a template.
+// captures of m. A failed attempt leaves the previous captures intact.
 func (p CompiledPattern) Match(m *Match) bool {
 	if m.Op != p.op || p.name != "" && m.Name != p.name {
 		return false
@@ -347,8 +342,8 @@ func describe(n *ast.Node, wanted [opCount]bool) (s Site, ok bool) {
 	case ast.KindElementAccessExpression:
 		p := target.AsElementAccessExpression()
 		s.Receiver, s.Key, s.Computed = p.Expression, p.ArgumentExpression, true
-		if Literal(s.Key) {
-			s.Name = s.Key.Text()
+		if key := strip(s.Key); Literal(key) {
+			s.Name = key.Text()
 		}
 	}
 	return s, true

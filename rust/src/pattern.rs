@@ -411,12 +411,14 @@ enum Tree {
 
 #[derive(Debug)]
 struct Arguments {
+    include_type_arguments: bool,
     fixed: Vec<Tree>,
     rest: Option<String>,
 }
 
 fn arguments(nodes: Vec<AstKind<'_>>, source: &str) -> Result<Arguments, String> {
     let mut out = Arguments {
+        include_type_arguments: false,
         fixed: vec![],
         rest: None,
     };
@@ -506,8 +508,13 @@ impl<H: Host> Pattern<H> {
         let (shape, (tree, op, name, bare)) = compile(text, |root, source| {
             let site = site::<oxc_host::Oxc>(root)
                 .ok_or("must be a call, new, assignment, binary or member expression")?;
-            let fixed = !site.computed && hole_name(site.name).is_none();
-            let name = if fixed { unescape(site.name) } else { "" };
+            let name = if site.computed {
+                site.name
+            } else if hole_name(site.name).is_some() {
+                ""
+            } else {
+                unescape(site.name)
+            };
             Ok((
                 tree(root, source)?,
                 site.op,
@@ -529,6 +536,15 @@ impl<H: Host> Pattern<H> {
             imports: Arc::new([]),
             bare,
         })
+    }
+
+    /// Also match calls and constructors with explicit type arguments at
+    /// the pattern root. The type arguments are not captured.
+    pub fn including_type_arguments(mut self) -> Self {
+        if let Tree::Call(_, args, _) | Tree::New(_, args) = &mut self.tree {
+            args.include_type_arguments = true;
+        }
+        self
     }
 
     /// Match references to the given exports under any local alias.
@@ -562,8 +578,7 @@ impl<H: Host> Pattern<H> {
     }
 
     /// Compares the pattern with the root of `m` and, on success, replaces the
-    /// captures of `m`. A handler registered with [`crate::Rule::at`] can use
-    /// it to pick a template.
+    /// captures of `m`. A failed attempt leaves the previous captures intact.
     pub fn matches<'a>(&self, m: &mut Match<'_, 'a, H>) -> bool {
         if m.site.op != self.op || !self.name.is_empty() && m.site.name != self.name {
             return false;
@@ -583,7 +598,7 @@ impl<H: Host> Pattern<H> {
     }
 }
 
-/// Optional and generic calls only match when the pattern spells them out.
+/// Optional calls must be explicit.
 fn matches<'a, H: Host>(
     tree: &Tree,
     node: H::Node<'a>,
@@ -653,22 +668,22 @@ fn matches<'a, H: Host>(
             View::Call {
                 callee,
                 optional: o,
-                generic: false,
+                generic,
             },
         ) => {
-            *optional == o
+            (!generic || args.include_type_arguments)
+                && *optional == o
                 && matches::<H>(c, callee, imports, m)
                 && match_arguments::<H>(args, H::arguments(node), imports, m)
         }
         (
             Tree::New(c, args),
             View::New {
-                callee,
-                generic: false,
-                ..
+                callee, generic, ..
             },
         ) => {
-            matches::<H>(c, callee, imports, m)
+            (!generic || args.include_type_arguments)
+                && matches::<H>(c, callee, imports, m)
                 && match_arguments::<H>(args, H::arguments(node), imports, m)
         }
         (Tree::Binary(a, l, r), View::Binary { op, left, right }) => {

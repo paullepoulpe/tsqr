@@ -63,3 +63,19 @@ func TestMatcherOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestIncludingTypeArguments(t *testing.T) {
+	const src = `read(x); read<T>(x); new Box<T>(x); read?.<T>(x); outer<T>(read<T>(x)); obj[("read")]<T>(x);`
+	for pattern, want := range map[string][2]int{
+		"read($x)": {1, 3}, "new Box($x)": {0, 1}, "read?.($x)": {0, 1}, "outer(read($x))": {0, 0}, `$o["read"]($x)`: {0, 1},
+	} {
+		p := Pattern(pattern)
+		for i, test := range []CompiledPattern{p, p.IncludingTypeArguments()} {
+			e := new(Engine)
+			e.Rule("calls").On(test, func(m *Match) { m.Report("") })
+			if got := len(e.Scan(Parse("/input.ts", src), nil).Findings); got != want[i] {
+				t.Errorf("%s option=%d: got %d, want %d", pattern, i, got, want[i])
+			}
+		}
+	}
+}

@@ -213,10 +213,15 @@ fn print(reports: &[Report], count: &Tally, skipped: usize, o: &Options) -> std:
                 writeln!(out, "  automatic fix")?;
             }
             for s in &f.suggestions {
-                writeln!(out, "  suggestion: {}", s.title)?;
+                let label = if s.preferred {
+                    "preferred suggestion"
+                } else {
+                    "suggestion"
+                };
+                writeln!(out, "  {label}: {}", s.title)?;
             }
             if let Some(reason) = &f.withheld {
-                writeln!(out, "  no fix: {reason}")?;
+                writeln!(out, "  rewrite withheld: {reason}")?;
             }
         }
     }

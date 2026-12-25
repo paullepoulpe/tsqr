@@ -294,10 +294,11 @@ var everyOp = [opCount]bool{true, true, true, true, true}
 
 // CompiledPattern is an immutable structural matcher.
 type CompiledPattern struct {
-	shape *shape
-	op    Op
-	name  string
-	where []func(*Match) bool
+	includeTypeArguments bool
+	shape                *shape
+	op                   Op
+	name                 string
+	where                []func(*Match) bool
 	// imports are the names that stand for exports instead of globals.
 	imports map[string]Export
 }
@@ -330,10 +331,15 @@ func compilePattern(text string) (CompiledPattern, error) {
 		} else {
 			p.name = unescape(site.Name)
 		}
-	} else if site.Computed {
-		p.name = ""
 	}
 	return p, nil
+}
+
+// IncludingTypeArguments also matches calls and constructors with explicit
+// type arguments at the pattern root. The type arguments are not captured.
+func (p CompiledPattern) IncludingTypeArguments() CompiledPattern {
+	p.includeTypeArguments = true
+	return p
 }
 
 // Import matches references to the specified exports under any local alias.
@@ -469,8 +475,7 @@ func (m *Match) bind(name string, nodes []*ast.Node, rest bool) bool {
 }
 
 // match compares pattern p against source node n. Parentheses in the source
-// are transparent except where a capture takes them. Optional and generic
-// calls only match when the pattern spells them out.
+// are transparent except where a capture takes them. Optional calls must be explicit.
 func (m *Match) match(p, n *ast.Node) bool {
 	if name, _, ok := holeOf(p); ok {
 		return n.Kind != ast.KindSpreadElement && m.bind(name, []*ast.Node{n}, false)
@@ -508,11 +513,11 @@ func (m *Match) match(p, n *ast.Node) bool {
 			m.match(a.Expression, b.Expression) && m.match(a.ArgumentExpression, b.ArgumentExpression)
 	case ast.KindCallExpression:
 		a, b := p.AsCallExpression(), n.AsCallExpression()
-		return (a.QuestionDotToken == nil) == (b.QuestionDotToken == nil) && b.TypeArguments == nil &&
+		return (a.QuestionDotToken == nil) == (b.QuestionDotToken == nil) && (b.TypeArguments == nil || m.pattern.includeTypeArguments && p == m.pattern.shape.root) &&
 			m.match(a.Expression, b.Expression) && m.matchArguments(a.Arguments, b.Arguments)
 	case ast.KindNewExpression:
 		a, b := p.AsNewExpression(), n.AsNewExpression()
-		return b.TypeArguments == nil && m.match(a.Expression, b.Expression) && m.matchArguments(a.Arguments, b.Arguments)
+		return (b.TypeArguments == nil || m.pattern.includeTypeArguments && p == m.pattern.shape.root) && m.match(a.Expression, b.Expression) && m.matchArguments(a.Arguments, b.Arguments)
 	case ast.KindBinaryExpression:
 		a, b := p.AsBinaryExpression(), n.AsBinaryExpression()
 		return a.OperatorToken.Kind == b.OperatorToken.Kind && m.match(a.Left, b.Left) && m.match(a.Right, b.Right)
