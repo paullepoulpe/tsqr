@@ -1,96 +1,91 @@
 # tsqr
 
-Find and rewrite JavaScript and TypeScript using patterns that look like the code you want to change.
+Search and rewrite JavaScript and TypeScript by example. Write an expression, capture the parts that vary, and use imports or types to decide which matches to change.
+
+[Documentation](https://paullepoulpe.github.io/tsqr/) · [Command line](docs/cli.md) · [Go and Rust rules](docs/rules.md)
+
+## One function, many names
+
+Suppose you want to switch Node tests from `deepEqual` to `deepStrictEqual`. Some files import the assertion under an alias. Others use the same name for a local function.
 
 ```diff
--import { log as write } from "old-logger";
--write(format(user));
-+import "old-logger";
-+import { info } from "new-logger";
-+info(format(user));
+-import { deepEqual as same } from "node:assert";
++import { deepStrictEqual } from "node:assert";
+
+-same(actual, expected, "IDs must agree");
++deepStrictEqual(actual, expected, "IDs must agree");
+
+ function compare(same: (a: number, b: number) => boolean) {
+   return same(1, 2);
+ }
 ```
 
-The pattern for this migration is `log($msg)`. tsqr follows the import alias, captures the entire `format(user)` expression, and leaves unrelated functions named `write` alone. It keeps the old module’s side effects unless you explicitly retire it.
-
-[Command line](docs/cli.md) · [Write rules in Go or Rust](docs/rules.md) · [Shared test cases](testdata/rewrite)
-
-## Try it
-
-Build either implementation from the repository root. Both accept the same commands. You only need one toolchain.
-
-**Go 1.27**
+Here’s the whole migration. Run it without `-fix` first.
 
 ```sh
-go build -o bin/tsqr ./cmd/tsqr
+tsqr -from 'node:assert#deepEqual' -pattern 'deepEqual($$$args)' \
+     -import 'node:assert#deepStrictEqual' -rewrite 'deepStrictEqual($$$args)' test
 ```
 
-**Rust 1.101** with rustup
+`-from` follows the imported function through its local name. The parameter in `compare` shadows that import, so its call stays put. `$$$args` carries all arguments through, including the optional failure message.
+
+Add `-fix` **before** the path to write the edits. Run the tests afterward. Strict equality changes what the assertions accept.
+
+## Get started
+
+Build either implementation. Both provide the `tsqr` command and run the same [rewrite cases](testdata/rewrite).
+
+**Go 1.27** · From a checkout
 
 ```sh
-(cd rust && cargo build --release --locked)
-mkdir -p bin
-cp rust/target/release/tsqr bin/tsqr
+git clone https://github.com/paullepoulpe/tsqr.git
+cd tsqr
+go install ./cmd/tsqr
 ```
 
-Create a small module in a temporary directory. The package names are examples. This scan needs no installed JavaScript dependencies.
+**Rust 1.101** · With Cargo
 
 ```sh
-demo=$(mktemp -d)
-cat > "$demo/logger.ts" <<'TS'
-import { log as write } from "old-logger";
-write(format(user));
-function local(write: (s: string) => void) {
-  write("leave me alone");
-}
-TS
+cargo install --locked --git https://github.com/paullepoulpe/tsqr.git tsqr
 ```
 
-Find calls to the imported logger. Single quotes keep the shell from expanding `$msg`.
+To try a read-only query in an existing project, start with a call you recognize.
 
 ```sh
-bin/tsqr -pattern 'log($msg)' -from 'old-logger#log' "$demo/logger.ts"
+tsqr -pattern 'console.log($$$args)' src
 ```
 
-Expect one match on line 2. **Exit code 1 means findings**, including when a fix succeeds. Exit code 0 means no findings and 2 means an error.
+The output lists each location. Exit code **1** means there were matches, **0** means none, and **2** means an error. Quote patterns so the shell leaves the dollar signs intact.
 
-Add a replacement and write the change with `-fix`. Omit `-fix` to see which matches have a rewrite available.
+## When the method name is too broad
+
+A WebSocket and a custom client can both have a `send` method. Ask the TypeScript checker which one you have.
 
 ```sh
-bin/tsqr -pattern 'log($msg)' -from 'old-logger#log' \
-  -rewrite 'info($msg)' -import 'new-logger#info' -fix "$demo/logger.ts"
-cat "$demo/logger.ts"
+tsqr -project tsconfig.json -pattern '$socket.send($data)' -where 'socket=WebSocket'
 ```
 
-You should see the change at the top of this page. The local function stays untouched. Run the search again to confirm there are no remaining calls.
+The pattern captures the receiver as `socket`. The constraint requires it to be assignable to `WebSocket`. An unrelated client is ignored. A receiver typed as `any` is counted as skipped. The same query works with your own types, for example `-where 'socket=./src/transport.ts#Transport'`.
 
-## Choose what to match
+## When a query becomes a rule
 
-| If you want to find… | Use |
-| --- | --- |
-| A call with exactly one argument | `log($msg)` |
-| A method with any number of arguments | `$client.send($$$args)` |
-| A write to a property | `$el.innerHTML = $html` |
-| An expression where the left operand is unimportant | `$_ ?? $fallback` |
-| A call to the literal identifier `$state` | `$$state($value)` |
+Use the Go or Rust library when the decision depends on more than one expression. This Go rule recognizes a literal or a call to an imported sanitizer. The replacement receives the original expression, including the sanitizer call.
 
-Patterns match expressions. Comments and strings containing the same text do not count. For a type constraint, give tsqr a project and name the capture without its dollar sign.
+```go
+clean := tsqr.Pattern("sanitize($input)").
+    Import(tsqr.Module("safe").Export("sanitize"))
 
-```sh
-bin/tsqr -project testdata/types/tsconfig.json \
-  -pattern '$client.send(1)' -where 'client=client-lib#Client'
+engine.Rule("render").Rewrite(
+    tsqr.Pattern("render($value)").Where("value", tsqr.AnyOf(tsqr.StringLiteral(), clean)),
+    tsqr.Template("show($value)"),
+)
 ```
 
-The [included project](testdata/types) produces four matches and one skipped check. tsqr skips a candidate when it cannot establish the required type. For your own project, install its dependencies first.
-
-## Before rewriting a project
-
-Start with a clean working tree. Scan without `-fix`, narrow the pattern, then apply the rewrite and inspect the diff. Run the project’s type checker and tests. A syntactically valid transformation can still change evaluation order or remove a side effect.
-
-For multiple patterns, custom predicates or diagnostics, use the [rule author guide](docs/rules.md). [safety-web](https://github.com/paullepoulpe/safety-web) is a separate application built on tsqr.
+[Write your first rule](docs/rules.md) or see how [safety-web](https://paullepoulpe.github.io/safety-web/) uses tsqr to flag browser APIs and offer edits for review.
 
 ## Development
 
-The [Go package](engine.go) uses the TypeScript compiler through a [small adapter](shim/ast). The [Rust crate](rust) uses Oxc for syntax and tsrs for typed scans. Both run against the same [fixtures](testdata).
+Go uses the TypeScript compiler. Rust uses Oxc for syntax scans and tsrs for typed scans. Both implementations share [fixtures](testdata) for matching, imports, type constraints and the exact text of edits.
 
 ```sh
 go test ./...

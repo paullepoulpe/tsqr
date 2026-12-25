@@ -7,3 +7,4 @@ go.work.sum
 .idea/
 .vscode/
 .claude/
+/_site/
