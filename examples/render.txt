@@ -1,0 +1,5 @@
+Review this value before migrating. input
+import { sanitize as clean } from "safe";
+show("Hello");
+show(clean(input));
+render(input);

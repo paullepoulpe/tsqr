@@ -1,5 +1,7 @@
 # Command line
 
+From a checkout, run `go install ./cmd/tsqr` or `cd rust && cargo install --locked --path .`. Put options before paths.
+
 Start with a query that finds the code you care about. Add a replacement to see which matches can be edited. Nothing is written until you pass `-fix`.
 
 ```text
@@ -24,20 +26,16 @@ tsqr -project tsconfig.json -pattern '$client.send($$$args)' \
 
 Check the skipped and withheld counts. Add `-fix` to the command, inspect `git diff`, then rerun the search. A skipped candidate still needs type information. A withheld rewrite matched, but the engine could not apply the requested edit safely.
 
-## Pattern syntax
+## What matches?
 
-| Pattern | What it selects |
-| --- | --- |
-| `send($body)` | Exactly one argument. Use `$body` in the replacement. |
-| `send($_)` | Exactly one argument whose value you discard. |
-| `send($body, $$$rest)` | One or more arguments. The remaining list may be empty. |
-| `$x[$key] = $value` | A computed property assignment. |
-| `$value ?? $fallback` | A nullish coalescing expression. |
-| `$$state($value)` | A call to the literal identifier `$state`. |
+For a file containing only `client.send(value)`, the first command prints a match like this.
 
-A pattern needs an expression at its root, such as a call, constructor, member access, assignment or binary operation. A bare capture and a sequence of statements are invalid. Give each input capture a distinct name. List captures go last. Match optional chains and bracket access explicitly.
+```text
+src/send.ts:1:1 match (syntax)
+Findings: 1 (automatic: 0, suggested: 0, manual: 1)
+```
 
-A capture represents syntax. `send($body)` can match `send(build(a, b))` because the nested call is one argument. The text `"send(value)"` inside a string does not match.
+The default query labels matches `syntax` even if you enable the checker. The [pattern guide](./patterns.md) explains list captures, literal dollars and optional calls. Calls with explicit type arguments require a library option.
 
 ## Imports and aliases
 
@@ -81,7 +79,7 @@ A pipe allows either type. Repeat `-where` to require multiple conditions. TypeS
 
 Edits inside a retained expression can compose. Conflicting edits leave that file unchanged. Other files may already have changed. Use a clean checkout and run the project’s tests afterward.
 
-Custom rules can offer suggestions. `-fix -accept-suggestions` also applies the only or preferred suggestion without prompting.
+
 
 ## CI and exit codes
 
@@ -89,7 +87,7 @@ Custom rules can offer suggestions. `-fix -accept-suggestions` also applies the 
 tsqr -pattern 'console.log($$$args)' -json -stats -jobs 4 src > findings.jsonl
 ```
 
-`-json` writes one object per file to stdout. Ranges use zero-based UTF-8 byte offsets with an exclusive end. `-stats` writes totals and timings to stderr. `-jobs` controls concurrent file scans or checkers.
+`-json` writes one object per file to stdout. Ranges use zero-based UTF-8 byte offsets with an exclusive end. `-stats` writes totals and timings to stderr. `-jobs` controls concurrent file scans or checkers. The Rust type checker can use additional threads. JSON edits preview individual changes. Use the engine to resolve imports and combine patches.
 
 | Exit | Meaning |
 | --- | --- |
